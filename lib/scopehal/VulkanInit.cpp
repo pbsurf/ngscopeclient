@@ -355,6 +355,10 @@ bool VulkanInitInstance(
 		//Otherwise KWin suspends compositing desktop-wide whenever a viewport window is created.
 		SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
 
+		//SDL disables the screensaver and display power-off by default (unlike GLFW, which only did so for
+		//fullscreen windows). Allow it; ngscopeclient re-blocks it if the user enables the preference.
+		SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+
 		//Initialize SDL
 		if(SDL_Init(SDL_INIT_VIDEO) != 0)
 		{

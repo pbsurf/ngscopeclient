@@ -855,6 +855,16 @@ void PreferenceManager::InitializeDefaults()
 					"Polling timeout for event loop in power-optimized mode.\n\n"
 					"Longer timeout values reduce power consumption, but also slows display updates.\n")
 				);
+		auto& display = pwr.AddCategory("Display");
+			display.AddPreference(
+				Preference::Bool("block_screensaver", false)
+				.Label("Keep display on")
+				.Description(
+					"Block the screensaver and display timeout, except while ngscopeclient is\n"
+					"minimized with acquisition stopped.\n"
+					"\n"
+					"On PCs with Modern Standby, the display turning off can also put the PC to sleep."
+					));
 		auto& acq = pwr.AddCategory("Acquisition");
 			acq.AddPreference(
 				Preference::Bool("pause_when_minimized", false)

@@ -441,6 +441,18 @@ int main(int argc, char* argv[])
 					g_rerenderRequestedEvent.Signal();
 			}
 
+			//Block or allow the screensaver / display sleep according to the user preference.
+			//Once acquisition is stopped and no window is on screen there's nothing to watch, so let it sleep.
+			bool blockScreensaver = session.GetPreferences().GetBool("Power.Display.block_screensaver") &&
+				(session.IsTriggerRunning() || !hidden);
+			if(blockScreensaver == (SDL_IsScreenSaverEnabled() == SDL_TRUE))
+			{
+				if(blockScreensaver)
+					SDL_DisableScreenSaver();
+				else
+					SDL_EnableScreenSaver();
+			}
+
 			//Pause a running acquisition while minimized if the user asked for that, and restart it on restore
 			if(hidden && session.IsTriggerRunning() &&
 				session.GetPreferences().GetBool("Power.Acquisition.pause_when_minimized"))
