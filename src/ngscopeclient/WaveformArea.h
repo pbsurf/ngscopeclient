@@ -203,6 +203,12 @@ struct PeakLabel
 
 	///@brief Calculated FWHM of the peak
 	float m_fwhm;
+
+	///@brief True if the user dragged the label, so it goes to m_offset from its peak rather than the default position
+	bool m_userPlaced;
+
+	///@brief Where the user put the label (its center) relative to its peak, in pixels. Kept when the peak changes
+	ImVec2 m_offset;
 };
 
 /**

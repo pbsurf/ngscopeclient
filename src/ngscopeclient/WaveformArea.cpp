@@ -1743,10 +1743,12 @@ void WaveformArea::RenderSpectrumPeaks(ImDrawList* list, shared_ptr<DisplayedCha
 	//A label keeps its peak for at least the dwell time (in seconds). After that, a peak without a label only takes
 	//a label from a labeled peak if it's taller by the margin, or has been taller for the dwell time.
 	//Otherwise, on a noisy spectrum where all the peaks are about the same height, the labels would go to different
-	//peaks with every waveform
+	//peaks with every waveform. A peak taller by a lot more than the margin takes a label right away, so a label that
+	//went to a noise peak (when its real peak was missing for a waveform) goes back as soon as the peak is back
 	const float dwellTime = 1;
 	auto yunit = stream.GetYAxisUnits();
 	float margin = yunit.IsLogarithmic() ? 3 : (0.05 * stream.GetVoltageRange());
+	float bigMargin = 4 * margin;
 
 	//Clip to the plot, so peaks and labels don't draw over the Y axis
 	ImVec2 wmin = m_plotPos;
@@ -1830,16 +1832,20 @@ void WaveformArea::RenderSpectrumPeaks(ImDrawList* list, shared_ptr<DisplayedCha
 	{
 		auto i = *it;
 		auto& label = labels[i];
-		bool canFree = (label.m_age >= dwellTime) && !IsDraggingPeakLabel(label);
-		if(!present[i])
-		{
-			label.m_beatenTime = 0;
-			isFree[i] = canFree;
-			continue;
-		}
+		bool dragging = IsDraggingPeakLabel(label);
+		bool canFree = (label.m_age >= dwellTime) && !dragging;
 
 		while( (ipeak < peaks.size()) && used[ipeak])
 			ipeak++;
+		bool muchTaller = !dragging && (ipeak < peaks.size()) && (peaks[ipeak].m_y > label.m_peakYpos + bigMargin);
+
+		if(!present[i])
+		{
+			label.m_beatenTime = 0;
+			isFree[i] = canFree || muchTaller;
+			continue;
+		}
+
 		if( (ipeak >= peaks.size()) || (peaks[ipeak].m_y <= label.m_peakYpos) )
 		{
 			label.m_beatenTime = 0;
@@ -1847,8 +1853,11 @@ void WaveformArea::RenderSpectrumPeaks(ImDrawList* list, shared_ptr<DisplayedCha
 		}
 
 		label.m_beatenTime += dt;
-		if(canFree && ( (peaks[ipeak].m_y > label.m_peakYpos + margin) || (label.m_beatenTime >= dwellTime) ) )
+		if(muchTaller ||
+			(canFree && ( (peaks[ipeak].m_y > label.m_peakYpos + margin) || (label.m_beatenTime >= dwellTime) ) ) )
+		{
 			isFree[i] = true;
+		}
 		ipeak++;
 	}
 
@@ -1867,7 +1876,7 @@ void WaveformArea::RenderSpectrumPeaks(ImDrawList* list, shared_ptr<DisplayedCha
 	}
 
 	//Give them the free labels first, closest pairs first, however far apart they are.
-	//The label slides over to its new peak (see the spring below)
+	//The label slides over to its new peak (see the physics below)
 	struct LabelMove
 	{
 		int64_t dist;
@@ -1943,6 +1952,8 @@ void WaveformArea::RenderSpectrumPeaks(ImDrawList* list, shared_ptr<DisplayedCha
 
 		npeak.m_age = 0;
 		npeak.m_beatenTime = 0;
+		npeak.m_userPlaced = false;
+		npeak.m_offset = ImVec2(0, 0);
 
 		labels.push_back(npeak);
 	}
@@ -2046,7 +2057,11 @@ void WaveformArea::RenderSpectrumPeaks(ImDrawList* list, shared_ptr<DisplayedCha
 	}
 	auto oldPos = pos;
 
-	float springMaxLength = 15 * ImGui::GetFontSize();
+	//Each label heads for a target next to its peak: where the user put it relative to its peak (whichever peak that
+	//is now), or the default position. It slides there, and stops within the deadband of it, so it doesn't follow
+	//the peak around as it moves a little (as it does on a noisy spectrum)
+	float deadband = ImGui::GetFontSize();
+	float clearance = radius + 2;
 	for(size_t i=0; i<labels.size(); i++)
 	{
 		auto& label = labels[i];
@@ -2056,77 +2071,60 @@ void WaveformArea::RenderSpectrumPeaks(ImDrawList* list, shared_ptr<DisplayedCha
 		ImVec2 peak(m_group->XAxisUnitsToXPosition(label.m_peakXpos), YAxisUnitsToYPosition(label.m_peakYpos));
 		auto& p = pos[i];
 		bool peakIsOnScreen = (peak.x >= wmin.x) && (peak.x <= wmax.x) && (peak.y >= wmin.y) && (peak.y <= wmax.y);
+		float halfWidth = label.m_labelSize.x/2;
+		float halfHeight = label.m_labelSize.y/2;
 
-		//If the peak is on screen but the label is entirely off screen (after changing to a distant peak, or panning
-		//or zooming), jump the label to its default position next to the peak, rather than sliding it in from afar
-		if(peakIsOnScreen &&
-			( (p.x + label.m_labelSize.x/2 < wmin.x) || (p.x - label.m_labelSize.x/2 > wmax.x) ||
-			  (p.y + label.m_labelSize.y/2 < wmin.y) || (p.y - label.m_labelSize.y/2 > wmax.y) ) )
-		{
-			p = defaultLabelPos(peak);
-		}
+		ImVec2 target = label.m_userPlaced ?
+			ImVec2(peak.x + label.m_offset.x, peak.y + label.m_offset.y) :
+			defaultLabelPos(peak);
 
-		//Physics 1: Spring to pull labels closer to peaks if they're too far away.
-		//Within that distance the label doesn't move, so it stays put while its peak moves around a little.
-		//The spring is faster the further out the label is, so it catches up quickly after changing peaks or zooming
-		float dx = p.x - peak.x;
-		float dy = p.y - peak.y;
-		float mag = sqrtf(dx*dx + dy*dy);
-		if(mag > springMaxLength)
-		{
-			float excess = mag - springMaxLength;
-			float move = min(excess, max(step, excess * 5 * dt));
-			p.x -= dx * move / mag;
-			p.y -= dy * move / mag;
-		}
-
-		//Physics 2: If the label covers its peak marker (as it can right after changing peaks, since the label doesn't
-		//move while the new peak is close enough), move it up or down until the marker is clear.
-		//Stay on the side the label is on, unless there's no room for it in the plot on that side.
-		//Move quickly, so the marker isn't hidden for long
-		float clearance = radius + 2;
-		float halfWidth = label.m_labelSize.x/2 + clearance;
-		float halfHeight = label.m_labelSize.y/2 + clearance;
-		if( (fabs(p.x - peak.x) < halfWidth) && (fabs(p.y - peak.y) < halfHeight) )
-		{
-			bool roomAbove = (peak.y - 2*halfHeight) >= wmin.y;
-			bool roomBelow = (peak.y + 2*halfHeight) <= wmax.y;
-			bool up = (p.y <= peak.y);
-			if(up && !roomAbove && roomBelow)
-				up = false;
-			else if(!up && !roomBelow && roomAbove)
-				up = true;
-
-			float target = up ? (peak.y - halfHeight) : (peak.y + halfHeight);
-			float overlap = fabs(target - p.y);
-			float move = min(overlap, max(step, overlap * 10 * dt));
-			p.y += up ? -move : move;
-		}
-
-		//Physics 3: If peak is on screen but label is not, push the label back on screen.
-		//On screen means inside the plot, so labels don't sit under the Y axis.
-		//Don't move along an axis where the label doesn't fit.
-		//TODO: omit if label is manually positioned?
 		if(peakIsOnScreen)
 		{
-			float labelLeft = p.x - label.m_labelSize.x/2;
-			float labelRight = p.x + label.m_labelSize.x/2;
-			float labelTop = p.y - label.m_labelSize.y/2;
-			float labelBottom = p.y + label.m_labelSize.y/2;
+			//Keep the label inside the plot, so it doesn't sit under the Y axis (along each axis it fits on)
+			if(2*halfWidth <= wmax.x - wmin.x)
+				target.x = clamp(target.x, wmin.x + halfWidth, wmax.x - halfWidth);
+			if(2*halfHeight <= wmax.y - wmin.y)
+				target.y = clamp(target.y, wmin.y + halfHeight, wmax.y - halfHeight);
 
-			if( (labelLeft < wmin.x) && (labelRight <= wmax.x) )
-				p.x += min(step, wmin.x - labelLeft);
-			else if( (labelRight > wmax.x) && (labelLeft >= wmin.x) )
-				p.x -= min(step, labelRight - wmax.x);
+			//If the label reaches down past the peak marker, it covers the marker or the trace running down from
+			//the peak, unless it's off to one side. Move it to the side it's on, unless there's no room on that side
+			float clearX = halfWidth + clearance;
+			if( (target.y + halfHeight + clearance > peak.y) && (fabs(target.x - peak.x) < clearX) )
+			{
+				bool roomLeft = (peak.x - 2*clearX) >= wmin.x;
+				bool roomRight = (peak.x + 2*clearX) <= wmax.x;
+				bool left = (target.x <= peak.x);
+				if(left && !roomLeft && roomRight)
+					left = false;
+				else if(!left && !roomRight && roomLeft)
+					left = true;
+				target.x = left ? (peak.x - clearX) : (peak.x + clearX);
+			}
 
-			if( (labelTop < wmin.y) && (labelBottom <= wmax.y) )
-				p.y += min(step, wmin.y - labelTop);
-			else if( (labelBottom > wmax.y) && (labelTop >= wmin.y) )
-				p.y -= min(step, labelBottom - wmax.y);
+			//If the label is entirely off screen (after changing to a distant peak, or panning or zooming),
+			//jump to the target rather than sliding in from afar
+			if( (p.x + halfWidth < wmin.x) || (p.x - halfWidth > wmax.x) ||
+				(p.y + halfHeight < wmin.y) || (p.y - halfHeight > wmax.y) )
+			{
+				p = target;
+			}
+		}
+
+		//Slide to the target, faster the further away it is, so the label catches up quickly after changing peaks
+		//or zooming
+		float dx = target.x - p.x;
+		float dy = target.y - p.y;
+		float mag = sqrtf(dx*dx + dy*dy);
+		if(mag > deadband)
+		{
+			float excess = mag - deadband;
+			float move = min(excess, max(step, excess * 5 * dt));
+			p.x += dx * move / mag;
+			p.y += dy * move / mag;
 		}
 	}
 
-	//Physics 4: If labels collide, move them apart along the axis with the least overlap.
+	//Collisions: If labels collide, move them apart along the axis with the least overlap.
 	//Each label moves by at most half the overlap (or all of it if the other one is being dragged)
 	float collisionMargin = 5;
 	for(size_t i=0; i<labels.size(); i++)
@@ -5955,6 +5953,12 @@ void WaveformArea::OnDragUpdate()
 
 				label->m_labelXpos = m_group->XPositionToXAxisUnits(anchorX);
 				label->m_labelYpos = YPositionToYAxisUnits(anchorY);
+
+				//This is where the user wants the label relative to its peak, for this and any later peak
+				label->m_userPlaced = true;
+				label->m_offset = ImVec2(
+					anchorX - m_group->XAxisUnitsToXPosition(label->m_peakXpos),
+					anchorY - YAxisUnitsToYPosition(label->m_peakYpos));
 			}
 			break;
 
