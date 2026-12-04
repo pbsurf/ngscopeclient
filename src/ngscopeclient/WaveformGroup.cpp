@@ -905,7 +905,8 @@ void WaveformGroup::RenderXAxisCursors(ImVec2 pos, ImVec2 size)
 		!IsMouseOverButtonInWaveformArea() &&
 		!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
 		!m_mouseOverMarker &&
-		!IsMouseOverYCursorInChild(true))
+		!IsMouseOverYCursorInChild(true) &&
+		!IsDraggingPeakMarkerInChild())
 	{
 		auto xpos = ImGui::GetMousePos().x;
 
@@ -940,6 +941,20 @@ void WaveformGroup::RenderXAxisCursors(ImVec2 pos, ImVec2 size)
 		else if(m_dragState == DRAG_STATE_X_CURSOR1)
 			m_dragState = DRAG_STATE_X_CURSOR0;
 	}
+}
+
+/**
+	@brief True if a waveform area is handling the mouse as a peak label drag, so a click there doesn't also place
+	a cursor (the areas are rendered first, so they have already seen this frame's click)
+ */
+bool WaveformGroup::IsDraggingPeakMarkerInChild()
+{
+	for(auto a : GetWaveformAreas())
+	{
+		if(a->IsDraggingPeakMarker())
+			return true;
+	}
+	return false;
 }
 
 bool WaveformGroup::IsMouseOverYCursorInChild(bool ignoreCursorsPlacedThisFrame)

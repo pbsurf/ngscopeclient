@@ -550,6 +550,10 @@ public:
 			IsMouseOverYCursor(1, ignoreCursorsPlacedThisFrame);
 	}
 
+	///@brief True if a click is being handled as a peak label drag (or a click on an off-screen peak marker)
+	bool IsDraggingPeakMarker()
+	{ return m_dragState == DRAG_STATE_PEAK_MARKER; }
+
 protected:
 	void OnStreamAdded(StreamDescriptor desc);
 

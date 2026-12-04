@@ -204,6 +204,7 @@ public:
 
 	bool IsMouseOverXCursor(int iCursor);
 	bool IsMouseOverYCursorInChild(bool ignoreCursorsPlacedThisFrame);
+	bool IsDraggingPeakMarkerInChild();
 
 	bool IsMouseOverAnyXCursor()
 	{ return IsMouseOverXCursor(0) || IsMouseOverXCursor(1); }
