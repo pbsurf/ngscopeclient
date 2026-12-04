@@ -4,6 +4,8 @@ This is a fork of [ngscopeclient/scopehal-apps](https://github.com/ngscopeclient
 
 Our forks of scopehal, logtools, imgui, imgui-node-editor and the manual text are combined into this one repository, in the directories where their submodules were. `scripts/sync-upstream.sh` merges in upstream changes.
 
+![ngscopeclient with a PicoScope 6403E](doc/images/screenshot.png)
+
 ## Downloads
 
 Windows and Linux x64 builds of the latest master are at the
