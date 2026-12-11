@@ -230,6 +230,18 @@ public:
 
 	void AutofitHorizontal(float width);
 	void ZoomToXRange(double start, double end, float width);
+
+	/**
+		@brief Zooms so the specified range of X axis units fills the plot, once the plot has been laid out
+
+		For a new group, whose width isn't known until it's rendered.
+	 */
+	void ZoomToXRangeWhenShown(double start, double end)
+	{
+		m_pendingZoomStart = start;
+		m_pendingZoomEnd = end;
+		m_pendingZoom = true;
+	}
 	void ZoomHorizontalAround(double target, float xpos, float pixelsPerXUnit, bool roundNearest = false);
 	float LimitPixelsPerXUnit(float pixelsPerXUnit, float width, bool roundNearest = false);
 	void CenterOnXAxisValue(double x);
@@ -298,6 +310,13 @@ protected:
 
 	///@brief Width of the plot area as of the last frame, to keep the scale per division when it's resized
 	float m_lastPlotWidth;
+
+	///@brief True if ZoomToXRangeWhenShown() was called and the zoom is yet to be done
+	bool m_pendingZoom;
+
+	///@brief Range for ZoomToXRangeWhenShown()
+	double m_pendingZoomStart;
+	double m_pendingZoomEnd;
 
 	///@brief X axis position of the left edge of our view
 	double m_xAxisOffset;

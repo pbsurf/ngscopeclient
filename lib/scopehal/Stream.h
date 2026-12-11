@@ -136,6 +136,9 @@ public:
 
 		STREAM_INFREQUENTLY_USED:	hint that the stream is not commonly used, and should not be automatically added
 									to the scope display to prevent clutter
+
+		STREAM_HAS_GAPS:			the (sparse) waveform may have gaps, where a sample's duration ends before the
+									next sample starts. An interpolated trace is not drawn across a gap.
 	 */
 	uint8_t m_flags;
 
@@ -143,7 +146,8 @@ public:
 	{
 		STREAM_DO_NOT_INTERPOLATE	= 1,
 		STREAM_FILL_UNDER			= 2,
-		STREAM_INFREQUENTLY_USED	= 4
+		STREAM_INFREQUENTLY_USED	= 4,
+		STREAM_HAS_GAPS				= 8
 	};
 };
 

@@ -157,6 +157,7 @@ set(SCOPEPROTOCOLS_SOURCES
 	RiseMeasurement.cpp
 	RjBUjFilter.cpp
 	RMSMeasurement.cpp
+	RollFilter.cpp
 	SawtoothGeneratorFilter.cpp
 	ScalarPulseDelayFilter.cpp
 	ScalarStairstepFilter.cpp

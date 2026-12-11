@@ -309,6 +309,11 @@ public:
 				suffix += ".zerohold";
 				durationSSBOs++;
 			}
+			else if(GapsFlagSet())
+			{
+				suffix += ".gaps";
+				durationSSBOs++;
+			}
 			if(g_hasShaderInt64)
 				suffix += ".int64";
 			m_sparseAnalogComputePipeline = std::make_shared<ComputePipeline>(
@@ -369,6 +374,10 @@ public:
 		// TODO: Allow this to be overridden by a configuration option in the WaveformArea
 	}
 
+	///@brief True if the stream may have gaps, which a sparse analog trace isn't drawn across
+	bool GapsFlagSet()
+	{ return m_sourceStream.GetFlags() & Stream::STREAM_HAS_GAPS; }
+
 	bool IsDensePacked()
 	{
 		auto data = m_sourceStream.GetData();
@@ -388,8 +397,14 @@ public:
 
 	bool ShouldMapDurations()
 	{
-		return ZeroHoldFlagSet() && !IsDensePacked();
 		// Do not need durations if dense because each duration is "1"
+		if(IsDensePacked())
+			return false;
+		if(ZeroHoldFlagSet())
+			return true;
+
+		//Only the sparse analog pipeline has a gap aware variant
+		return GapsFlagSet() && (dynamic_cast<SparseAnalogWaveform*>(m_sourceStream.GetData()) != nullptr);
 	}
 
 	bool IsPersistenceEnabled()

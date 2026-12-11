@@ -51,6 +51,9 @@ WaveformGroup::WaveformGroup(MainWindow* parent, const string& title)
 	, m_width(0)
 	, m_pixelsPerXUnit(0.00005)
 	, m_lastPlotWidth(0)
+	, m_pendingZoom(false)
+	, m_pendingZoomStart(0)
+	, m_pendingZoomEnd(0)
 	, m_xAxisOffset(0)
 	, m_snapZoomWheel(0)
 	, m_title(title)
@@ -279,6 +282,12 @@ bool WaveformGroup::Render()
 		ClearPersistence();
 	}
 	m_pixelsPerXUnit = pixelsPerXUnit;
+
+	if(m_pendingZoom && (plotWidth > 0))
+	{
+		ZoomToXRange(m_pendingZoomStart, m_pendingZoomEnd, plotWidth);
+		m_pendingZoom = false;
+	}
 
 	//Update X axis unit
 	// Check if the area has a stream, it could have been moved to another

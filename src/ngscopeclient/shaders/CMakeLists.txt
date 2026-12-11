@@ -72,6 +72,10 @@ function(add_render_shader_variants target)
 			set(options ${options} -DNO_INTERPOLATION)
 		endif()
 
+		if(outfn MATCHES "gaps")
+			set(options ${options} -DGAP_AWARE)
+		endif()
+
 		add_custom_command(
 			OUTPUT ${outfile}
 			DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${source}
@@ -94,10 +98,12 @@ add_render_shader_variants(
 	OUTPUTS
 		waveform-compute.analog.spv
 		waveform-compute.analog.zerohold.spv
+		waveform-compute.analog.gaps.spv
 		waveform-compute.digital.spv
 		waveform-compute.histogram.spv
 		waveform-compute.analog.int64.spv
 		waveform-compute.analog.zerohold.int64.spv
+		waveform-compute.analog.gaps.int64.spv
 		waveform-compute.digital.int64.spv
 		waveform-compute.histogram.int64.spv
 		waveform-compute.analog.dense.spv

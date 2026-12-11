@@ -74,6 +74,7 @@
 #include "TriggerPropertiesDialog.h"
 #include "../scopeprotocols/HTTPExportFilter.h"
 #include "../scopeprotocols/TouchstoneImportFilter.h"
+#include "../scopeprotocols/RollFilter.h"
 #include "../scopehal/ImportFilter.h"
 #include "../scopehal/SCPINullTransport.h"
 
@@ -2683,6 +2684,14 @@ void MainWindow::FindAreaForStream(WaveformArea* area, StreamDescriptor stream)
 		makeNewGroup = true;
 	}
 
+	//A roll shows a much longer time than the acquisitions on its input, so it automatically gets a new group too
+	auto roll = dynamic_cast<RollFilter*>(stream.m_channel);
+	if(roll)
+	{
+		LogTrace("It's a roll, automatic new group\n");
+		makeNewGroup = true;
+	}
+
 	//No areas?
 	if(m_waveformGroups.empty())
 	{
@@ -2703,6 +2712,17 @@ void MainWindow::FindAreaForStream(WaveformArea* area, StreamDescriptor stream)
 		//Make an area
 		auto a = make_shared<WaveformArea>(stream, group, this);
 		group->AddArea(a);
+
+		//Show the whole time span of a roll, ending where the acquisitions on its input end
+		if(roll)
+		{
+			double end = 0;
+			auto din = dynamic_cast<UniformWaveformBase*>(roll->GetInput(0).GetData());
+			if(din && din->size())
+				end = static_cast<double>(din->size()) * din->m_timescale + din->m_triggerPhase;
+			double span = roll->GetParameter("Time span").GetIntVal();
+			group->ZoomToXRangeWhenShown(end - span, end);
+		}
 		return;
 	}
 

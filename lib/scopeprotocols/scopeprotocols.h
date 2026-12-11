@@ -196,6 +196,7 @@
 #include "QuadratureDecoder.h"
 #include "RISFilter.h"
 #include "RiseMeasurement.h"
+#include "RollFilter.h"
 #include "SawtoothGeneratorFilter.h"
 #include "ScalarPulseDelayFilter.h"
 #include "ScalarStairstepFilter.h"

@@ -196,6 +196,7 @@ void ScopeProtocolStaticInit()
 	AddDecoderClass(RiseMeasurement);
 	AddDecoderClass(RMSMeasurement);
 	AddDecoderClass(RjBUjFilter);
+	AddDecoderClass(RollFilter);
 	AddDecoderClass(SawtoothGeneratorFilter);
 	AddDecoderClass(ScalarPulseDelayFilter);
 	AddDecoderClass(ScalarStairstepFilter);

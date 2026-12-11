@@ -174,7 +174,7 @@ layout(std430, binding=4) buffer durs
 #else
 	#define USE_NEXT_COORDS
 	// Use coordinates of next point to allow interpolation
-	// TODO: Somehow avoid doing this if the waveform is not continous
+	// (GAP_AWARE doesn't connect a sample to the next if there's a gap between them)
 #endif
 
 #ifdef USE_NEXT_COORDS
@@ -356,6 +356,15 @@ void main()
 
 				#ifdef USE_NEXT_COORDS
 					vec2 right = vec2(FetchX(i+1) * xscale + xoff, (voltage[i+1] + yoff)*yscale + ybase);
+
+					//Don't draw a line across a gap (the sample ends before the next one starts): hold the value
+					//to the end of the sample instead. The margin allows for the precision of the float X values.
+					#ifdef GAP_AWARE
+						float xi = FetchX(i);
+						float xiend = xi + FETCH_DURATION(i);
+						if(FetchX(i+1) > xiend + max(0.5, abs(xiend) * 1e-6))
+							right = vec2(xiend * xscale + xoff, left.y);
+					#endif
 				#else
 					vec2 right = left;
 					right.x += FETCH_DURATION(i) * xscale;
