@@ -184,6 +184,7 @@
 #include "../scopeprotocols/QuadratureDecoder.h"
 #include "../scopeprotocols/RiseMeasurement.h"
 #include "../scopeprotocols/RMSMeasurement.h"
+#include "../scopeprotocols/RollFilter.h"
 #include "../scopeprotocols/SawtoothGeneratorFilter.h"
 #include "../scopeprotocols/ScalarPulseDelayFilter.h"
 #include "../scopeprotocols/ScalarStairstepFilter.h"
@@ -410,6 +411,7 @@ void MainWindow::LoadFilterIcons()
 	m_texmgr.LoadTexture("filter-rise", FindDataFile("icons/filters/filter-rise.png"));
 	m_texmgr.LoadTexture("filter-rms", FindDataFile("icons/filters/filter-rms.png"));
 	m_texmgr.LoadTexture("filter-rj45", FindDataFile("icons/filters/filter-rj45.png"));
+	m_texmgr.LoadTexture("filter-roll", FindDataFile("icons/filters/filter-roll.png"));
 	m_texmgr.LoadTexture("filter-sawtooth", FindDataFile("icons/filters/filter-sawtooth.png"));
 	m_texmgr.LoadTexture("filter-sawtooth-vert-fall", FindDataFile("icons/filters/filter-sawtooth-vert-fall.png"));
 	m_texmgr.LoadTexture("filter-sawtooth-vert-rise", FindDataFile("icons/filters/filter-sawtooth-vert-rise.png"));
@@ -597,6 +599,7 @@ void MainWindow::LoadFilterIcons()
 	m_filterIconMap[type_index(typeid(QuadratureDecoder))]						= "filter-quadrature";
 	m_filterIconMap[type_index(typeid(RiseMeasurement))] 						= "filter-rise";
 	m_filterIconMap[type_index(typeid(RMSMeasurement))] 						= "filter-rms";
+	m_filterIconMap[type_index(typeid(RollFilter))] 							= "filter-roll";
 	m_filterIconMap[type_index(typeid(ScalarPulseDelayFilter))] 				= "filter-scalar-pulse-delay";
 	m_filterIconMap[type_index(typeid(ScalarStairstepFilter))] 					= "filter-scalar-stairstep";
 	m_filterIconMap[type_index(typeid(SDCmdDecoder))] 							= "filter-sd-command";
