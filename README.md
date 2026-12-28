@@ -42,6 +42,7 @@ Extract it with `tar xf ngscopeclient-linux-x64.tar.gz`, keeping the files toget
 ### SDR: AD936x radios (ADALM-PLUTO etc.)
 
 * SDR support for AD936x radios via optional [libiio](https://github.com/analogdevicesinc/libiio): RX frequency, bandwidth, sample rate and gain
+* SDR sample rates down to 260 kS/s on radios with a decimator in the FPGA, like the Pluto (the radio itself stops at 2.08 MS/s)
 * SDR transmit: DDS tones with frequency/amplitude, TX gain and TX LO in the stream browser
 * SDR sweep: spans wider than one capture sweep the LO, and the new Spectrum Stitch filter joins the captures into one spectrum
 * SDR level correction: receive gain taken out of the I/Q samples, external gain, and a calibration file (text or JSON, which can also be pasted in place of the path)

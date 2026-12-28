@@ -130,6 +130,9 @@ protected:
 		int64_t maxBandwidthHz;
 		double minGainDb;
 		double maxGainDb;
+
+		///@brief True if the FPGA can decimate the received samples, like a Pluto's
+		bool decimator;
 	};
 
 	IIOMockContext(const std::string& uri, const Variant& variant);
@@ -137,6 +140,8 @@ protected:
 	void AddChannel(const std::string& dev, bool output, const std::string& id, const std::string& name = "");
 	void AddAttr(const std::string& dev, const std::string& chan, bool output, const std::string& attr,
 		const std::string& value, bool writable = true);
+
+	void UpdateCaptureRates();
 
 	static std::string MakeKey(
 		const std::string& dev, const std::string& chan, bool output, const std::string& attr);
@@ -179,6 +184,9 @@ protected:
 		exactly (the words don't hit most frequencies exactly, but that's not worth simulating).
 	 */
 	bool m_rxSynthFromRegisters;
+
+	///@brief True if the decimator in the FPGA is on
+	bool m_decimate;
 
 	///@brief Total number of samples generated so far, used to keep the simulated signals phase continuous
 	uint64_t m_sampleIndex;

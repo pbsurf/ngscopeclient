@@ -54,6 +54,12 @@ static const int64_t g_minSampleRateHz = 2083334;
 static const int64_t g_maxSampleRateHz = 61440000;
 static const int64_t g_minBandwidthHz = 200000;
 
+//What the decimator in the FPGA (if there is one) divides the sample rate by
+static const int64_t g_decimation = 8;
+
+//Gain of the decimator's filter (as measured on a Pluto)
+static const double g_decimatorGain = 0.5;
+
 //The crystal, which the RF synthesizers get doubled. This is what the xo_correction attribute reads.
 static const int64_t g_xoHz = 40000000;
 
@@ -102,12 +108,17 @@ unique_ptr<IIOContext> IIOMockContext::Create(const string& uri)
 
 	if(variant == "ad9363")
 		return unique_ptr<IIOContext>(new IIOMockContext(uri, { variant, "Analog Devices PlutoSDR Rev.B (Z7010-AD9363A)",
-			1, 325000000, 3800000000, 20000000, -1, 73 }));
+			1, 325000000, 3800000000, 20000000, -1, 73, false }));
 	else if(variant == "ad9361")
 		return unique_ptr<IIOContext>(new IIOMockContext(uri, { variant, "Analog Devices Mock AD9361 2R2T",
-			2, 70000000, 6000000000, 56000000, -3, 71 }));
+			2, 70000000, 6000000000, 56000000, -3, 71, false }));
 
-	LogError("Unknown mock IIO device \"%s\" (supported: ad9363, ad9361)\n", variant.c_str());
+	//Like a Pluto unlocked to an AD9361, with its FPGA's decimator
+	else if(variant == "pluto")
+		return unique_ptr<IIOContext>(new IIOMockContext(uri, { variant, "Analog Devices PlutoSDR Rev.C (Z7010-AD9361)",
+			1, 70000000, 6000000000, 56000000, -3, 71, true }));
+
+	LogError("Unknown mock IIO device \"%s\" (supported: ad9363, ad9361, pluto)\n", variant.c_str());
 	return nullptr;
 }
 
@@ -115,6 +126,7 @@ IIOMockContext::IIOMockContext(const string& uri, const Variant& variant)
 	: m_uri(uri)
 	, m_variant(variant)
 	, m_rxSynthFromRegisters(false)
+	, m_decimate(false)
 	, m_sampleIndex(0)
 	, m_rng(0)
 {
@@ -160,6 +172,19 @@ IIOMockContext::IIOMockContext(const string& uri, const Variant& variant)
 					"[" + to_string(g_minSampleRateHz) + " 1 " + to_string(g_maxSampleRateHz) + "]", false);
 			}
 		}
+	}
+
+	//Decimator in the FPGA, controlled through the capture device
+	if(variant.decimator)
+	{
+		for(size_t i=0; i<variant.numChannels*2; i++)
+		{
+			string id = string("voltage") + to_string(i);
+			AddChannel(g_rxData, false, id);
+			AddAttr(g_rxData, id, false, "sampling_frequency", "");
+			AddAttr(g_rxData, id, false, "sampling_frequency_available", "", false);
+		}
+		UpdateCaptureRates();
 	}
 
 	//Local oscillators (both are output channels, RX_LO is altvoltage0 and TX_LO is altvoltage1)
@@ -221,6 +246,25 @@ void IIOMockContext::AddAttr(
 	const string& dev, const string& chan, bool output, const string& attr, const string& value, bool writable)
 {
 	m_attrs[MakeKey(dev, chan, output, attr)] = { value, writable };
+}
+
+/**
+	@brief Updates the sample rates of the capture device after the radio's rate or the decimator setting changed
+ */
+void IIOMockContext::UpdateCaptureRates()
+{
+	int64_t rate;
+	if(!m_variant.decimator || !ReadChannelAttrInt(g_phy, "voltage0", false, "sampling_frequency", rate))
+		return;
+
+	for(size_t i=0; i<m_variant.numChannels*2; i++)
+	{
+		string id = string("voltage") + to_string(i);
+		m_attrs[MakeKey(g_rxData, id, false, "sampling_frequency")].value =
+			to_string(m_decimate ? (rate / g_decimation) : rate);
+		m_attrs[MakeKey(g_rxData, id, false, "sampling_frequency_available")].value =
+			to_string(rate) + " " + to_string(rate / g_decimation) + " ";
+	}
 }
 
 string IIOMockContext::MakeKey(const string& dev, const string& chan, bool output, const string& attr)
@@ -357,6 +401,22 @@ bool IIOMockContext::WriteAttr(
 		return true;
 	}
 
+	//Capture device: the decimator is on or off, so only two rates are possible
+	if(dev == g_rxData)
+	{
+		int64_t rate;
+		if(!ReadChannelAttrInt(g_phy, "voltage0", false, "sampling_frequency", rate))
+			return false;
+		if( (value != to_string(rate)) && (value != to_string(rate / g_decimation)) )
+		{
+			LogError("Failed to write IIO attribute %s = \"%s\": %s\n", what.c_str(), value.c_str(), strerror(EINVAL));
+			return false;
+		}
+		m_decimate = (value != to_string(rate));
+		UpdateCaptureRates();
+		return true;
+	}
+
 	//Numeric attributes: parse and apply range rules
 	if( (attr == "frequency") || (attr == "sampling_frequency") || (attr == "rf_bandwidth") )
 	{
@@ -404,6 +464,7 @@ bool IIOMockContext::WriteAttr(
 					it2.second.value = to_string(ActualSampleRate(v));
 				}
 			}
+			UpdateCaptureRates();
 			return true;
 		}
 
@@ -702,6 +763,7 @@ bool IIOMockContext::CaptureBlock(
 	int64_t lo;
 	int64_t rate;
 	int64_t bw;
+	double digitalGain = 1;
 	{
 		lock_guard<recursive_mutex> lock(m_mutex);
 		if( !ReadChannelAttrInt(g_phy, "altvoltage0", true, "frequency", lo) ||
@@ -709,6 +771,11 @@ bool IIOMockContext::CaptureBlock(
 			!ReadChannelAttrInt(g_phy, "voltage0", false, "rf_bandwidth", bw) )
 		{
 			return false;
+		}
+		if(m_decimate)
+		{
+			rate /= g_decimation;
+			digitalGain = g_decimatorGain;
 		}
 
 		//The signal is received wherever the synth really is
@@ -837,7 +904,8 @@ bool IIOMockContext::CaptureBlock(
 		for(size_t j=0; j<depth; j++)
 		{
 			double v = acc[j] + noise(m_rng);
-			samples[j*nchans + i] = static_cast<int16_t>(min(g_adcFullScale - 1, max(-g_adcFullScale, round(v))));
+			v = min(g_adcFullScale - 1, max(-g_adcFullScale, round(v)));
+			samples[j*nchans + i] = static_cast<int16_t>(round(v * digitalGain));
 		}
 	}
 

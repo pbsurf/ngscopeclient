@@ -87,6 +87,7 @@ public:
 		Supported URIs:
 		* "mock:" or "mock:ad9363" - simulated Pluto-like 1R1T AD9363
 		* "mock:ad9361"            - simulated 2R2T AD9361
+		* "mock:pluto"             - simulated 1R1T Pluto unlocked to an AD9361, with the decimator in its FPGA
 		* Anything libiio understands (usb:1.5.5, ip:192.168.2.1, local:, xml:file.xml, ...)
 		* A bare hostname or IP address, which is assumed to be "ip:<host>"
 

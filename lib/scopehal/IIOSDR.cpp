@@ -67,6 +67,14 @@ static const double g_defaultSweepStepFraction = 0.5;
 static const double g_minSweepStepFraction = 0.1;
 static const double g_maxSweepStepFraction = 1.0;
 
+//The Pluto's FPGA has an optional decimator (with a FIR filter) between the radio and the capture buffer
+static const int64_t g_decimation = 8;
+
+//Gain of the decimator's filter, measured on a Pluto with firmware v0.39 by looping back a TX tone and switching the
+//decimator on and off (without retuning: the level of the loopback isn't the same after that). It's flat to about
+//+/- 37% of the decimated sample rate. The ADC's full scale is this much lower in the samples too.
+static const double g_decimatorGain = 0.5;
+
 //How long to let the synthesizer settle after moving the LO during a sweep
 static const chrono::microseconds g_sweepSettleTime(1000);
 
@@ -320,6 +328,9 @@ IIOSDR::IIOSDR(SCPITransport* transport)
 	, m_txLoMax(6000000000)
 	, m_txMaxToneFreq(0)
 	, m_rssiStream(0)
+	, m_hasDecimator(false)
+	, m_hwDecimated(false)
+	, m_minRadioSampleRate(0)
 	, m_driverMinCenterFreq(g_driverMinRxLo)
 	, m_tuneBelowDriver(false)
 	, m_hwBelowDriver(false)
@@ -534,6 +545,18 @@ void IIOSDR::DetectLimits()
 		m_limits.minSampleRate = lo;
 		m_limits.maxSampleRate = hi;
 	}
+	m_minRadioSampleRate = m_limits.minSampleRate;
+
+	//If the FPGA can decimate, we can go slower than the radio does
+	int64_t full;
+	int64_t decimated;
+	m_hasDecimator = ReadCaptureRates(full, decimated);
+	if(m_hasDecimator)
+	{
+		m_limits.minSampleRate = (m_minRadioSampleRate + g_decimation - 1) / g_decimation;
+		LogDebug("FPGA can decimate by %" PRId64 ", so sample rates go down to %" PRIu64 " Hz\n",
+			g_decimation, m_limits.minSampleRate);
+	}
 	if(ReadRange(m_ctx, g_phyDevice, "voltage0", false, "hardwaregain_available", lo, hi))
 	{
 		m_limits.minGain = lo;
@@ -707,6 +730,91 @@ void IIOSDR::WriteTone(size_t tx, size_t tone, const TxTone& in)
 }
 
 /**
+	@brief Reads the sample rates the FPGA can capture at: that of the radio, and that divided by g_decimation
+
+	@return False if the FPGA doesn't have a decimator
+ */
+bool IIOSDR::ReadCaptureRates(int64_t& full, int64_t& decimated)
+{
+	//A list of rates, rather than a range like the radio has. Radios without a decimator don't have it.
+	string tmp;
+	if(!m_ctx->HasChannelAttr(g_rxDevice, "voltage0", false, "sampling_frequency_available") ||
+		!m_ctx->ReadChannelAttr(g_rxDevice, "voltage0", false, "sampling_frequency_available", tmp) ||
+		(2 != sscanf(tmp.c_str(), "%" SCNd64 " %" SCNd64, &full, &decimated)) )
+	{
+		return false;
+	}
+	if(full < decimated)
+		swap(full, decimated);
+
+	//(rounded down by the driver)
+	return (decimated > 0) && (full / g_decimation == decimated);
+}
+
+/**
+	@brief Checks whether a sample rate needs the FPGA's decimator, because it's too slow for the radio itself
+ */
+bool IIOSDR::IsDecimated(uint64_t rate)
+{
+	return m_hasDecimator && (rate < m_minRadioSampleRate);
+}
+
+/**
+	@brief Gets the sample rate the radio itself has to run at to capture at the given rate
+
+	This is also the transmit sample rate.
+ */
+uint64_t IIOSDR::GetRadioSampleRate(uint64_t rate)
+{
+	return IsDecimated(rate) ? (rate * g_decimation) : rate;
+}
+
+/**
+	@brief Sets the sample rate of the radio, and turns the FPGA's decimator on or off
+
+	Must not be called while capturing. Failures are logged by the context.
+ */
+void IIOSDR::WriteSampleRate(uint64_t rate)
+{
+	m_ctx->WriteChannelAttrInt(
+		g_phyDevice, "voltage0", false, "sampling_frequency", GetRadioSampleRate(rate));
+
+	//The decimator is controlled by asking for one of the two rates available, which depend on what the radio's rate
+	//ended up being. It keeps its setting when the radio's rate changes (and someone else may have left it on).
+	int64_t full;
+	int64_t decimated;
+	if(m_hasDecimator && ReadCaptureRates(full, decimated))
+	{
+		m_ctx->WriteChannelAttrInt(
+			g_rxDevice, "voltage0", false, "sampling_frequency", IsDecimated(rate) ? decimated : full);
+	}
+}
+
+/**
+	@brief Reads the sample rate we're capturing at, and whether the decimator is on
+
+	Only called when connecting and from the instrument thread.
+
+	@return True on success
+ */
+bool IIOSDR::ReadSampleRate(int64_t& rate)
+{
+	if(!m_ctx->ReadChannelAttrInt(g_phyDevice, "voltage0", false, "sampling_frequency", rate))
+		return false;
+
+	//Without decimation this is the rate of the radio give or take 1 Hz, so stick with what the radio says
+	m_hwDecimated = false;
+	int64_t captureRate;
+	if(m_hasDecimator && m_ctx->ReadChannelAttrInt(g_rxDevice, "voltage0", false, "sampling_frequency", captureRate) &&
+		(captureRate > 0) && (captureRate < rate / 2) )
+	{
+		rate = captureRate;
+		m_hwDecimated = true;
+	}
+	return true;
+}
+
+/**
 	@brief Reads the current LO frequency, sample rate, bandwidth, and gain from the hardware and adopts them
  */
 void IIOSDR::ReadHardwareConfiguration()
@@ -732,7 +840,7 @@ void IIOSDR::ReadHardwareConfiguration()
 		}
 		m_centerFreq = lo;
 	}
-	if(m_ctx->ReadChannelAttrInt(g_phyDevice, "voltage0", false, "sampling_frequency", rate))
+	if(ReadSampleRate(rate))
 		m_sampleRate = rate;
 	if(m_ctx->ReadChannelAttrInt(g_phyDevice, "voltage0", false, "rf_bandwidth", bw))
 		m_span = bw;
@@ -770,7 +878,7 @@ void IIOSDR::ReadHardwareConfiguration()
 		if(m_ctx->ReadChannelAttrInt(g_phyDevice, "voltage0", true, "sampling_frequency", txrate))
 			m_txMaxToneFreq = txrate / 2;
 		else
-			m_txMaxToneFreq = m_sampleRate / 2;
+			m_txMaxToneFreq = GetRadioSampleRate(m_sampleRate) / 2;
 
 		for(size_t i=0; i<m_numTx; i++)
 		{
@@ -913,7 +1021,7 @@ void IIOSDR::ApplyConfiguration()
 	//Changing the sample rate can change the analog bandwidth, so do it first
 	//(failures are logged by the context, and we resync from the hardware below)
 	if(doRate)
-		m_ctx->WriteChannelAttrInt(g_phyDevice, "voltage0", false, "sampling_frequency", rate);
+		WriteSampleRate(rate);
 	if(doSpan)
 	{
 		int64_t bw = sweep ? GetCaptureBandwidth(rate) : span;
@@ -935,7 +1043,7 @@ void IIOSDR::ApplyConfiguration()
 			m_ctx->WriteChannelAttrDouble(g_phyDevice, "voltage" + to_string(i), true, "hardwaregain", -txAtten[i]);
 	}
 
-	//The transmit sample rate follows the receive rate, and tones can't be faster than half of it
+	//The transmit sample rate follows the receive rate (before decimation), and tones can't be faster than half of it
 	int64_t maxTone = 0;
 	if(m_numTx > 0)
 	{
@@ -943,7 +1051,7 @@ void IIOSDR::ApplyConfiguration()
 		if(m_ctx->ReadChannelAttrInt(g_phyDevice, "voltage0", true, "sampling_frequency", txRate))
 			maxTone = txRate / 2;
 		else
-			maxTone = m_hwSampleRate / 2;
+			maxTone = GetRadioSampleRate(m_hwSampleRate) / 2;
 	}
 	for(size_t n=0; n<txPending.size(); n++)
 	{
@@ -968,7 +1076,7 @@ void IIOSDR::ApplyConfiguration()
 	int64_t hwRate;
 	bool haveFreq = ReadRxLo(hwFreq);
 	bool haveSpan = m_ctx->ReadChannelAttrInt(g_phyDevice, "voltage0", false, "rf_bandwidth", hwSpan);
-	bool haveRate = m_ctx->ReadChannelAttrInt(g_phyDevice, "voltage0", false, "sampling_frequency", hwRate);
+	bool haveRate = ReadSampleRate(hwRate);
 
 	vector<string> hwGainMode(m_numRx);
 	vector<double> hwGain(m_numRx);
@@ -1276,8 +1384,8 @@ void IIOSDR::SetTxToneFrequency(size_t tx, size_t tone, int64_t freq)
 
 	lock_guard<recursive_mutex> lock(m_cacheMutex);
 
-	//The transmit rate follows the receive rate, so if that's about to change use the new one
-	int64_t limit = m_sampleRateDirty ? static_cast<int64_t>(m_sampleRate / 2) : m_txMaxToneFreq;
+	//The transmit rate follows the receive rate (before decimation), so if that's about to change use the new one
+	int64_t limit = m_sampleRateDirty ? static_cast<int64_t>(GetRadioSampleRate(m_sampleRate) / 2) : m_txMaxToneFreq;
 	m_txTones[tx][tone].freq = min(max(freq, -limit), limit);
 	m_txTones[tx][tone].dirty = true;
 }
@@ -1285,7 +1393,7 @@ void IIOSDR::SetTxToneFrequency(size_t tx, size_t tone, int64_t freq)
 pair<int64_t, int64_t> IIOSDR::GetTxToneFrequencyRange(size_t /*tx*/)
 {
 	lock_guard<recursive_mutex> lock(m_cacheMutex);
-	int64_t limit = m_sampleRateDirty ? static_cast<int64_t>(m_sampleRate / 2) : m_txMaxToneFreq;
+	int64_t limit = m_sampleRateDirty ? static_cast<int64_t>(GetRadioSampleRate(m_sampleRate) / 2) : m_txMaxToneFreq;
 	return pair<int64_t, int64_t>(-limit, limit);
 }
 
@@ -1368,9 +1476,15 @@ void IIOSDR::SetSampleDepth(uint64_t depth)
 
 vector<uint64_t> IIOSDR::GetSampleRatesNonInterleaved()
 {
-	//Common rates that the AD936x clock chain can generate
+	//Common rates that the AD936x clock chain can generate (those below 2.08 MHz only with the FPGA's decimator)
 	static const uint64_t rates[] =
 	{
+		312500,
+		500000,
+		625000,
+		1000000,
+		1250000,
+		2000000,
 		2500000,
 		3000000,
 		4000000,
@@ -1852,6 +1966,7 @@ Oscilloscope::TriggerMode IIOSDR::PollTrigger()
 	@param step		Distance from one sample to the next of the same channel, in samples
 	@param depth	Number of samples
 	@param scale	Value of one ADC count
+	@param clip		Full scale, in counts
 	@param iout		I output
 	@param qout		Q output
 
@@ -1863,13 +1978,14 @@ static bool ConvertIQ(
 	size_t step,
 	size_t depth,
 	float scale,
+	int clip,
 	float* iout,
 	float* qout)
 {
-	//|x| >= g_adcClipCounts exactly when x + g_adcClipCounts - 1 is outside 0 to 2*g_adcClipCounts - 2, which is
+	//|x| >= clip exactly when x + clip - 1 is outside 0 to 2*clip - 2, which is
 	//one unsigned compare. Doing it without a branch, and with raw pointers, lets the compiler vectorize the loops.
-	const unsigned clipOffset = g_adcClipCounts - 1;
-	const unsigned clipRange = 2 * g_adcClipCounts - 2;
+	const unsigned clipOffset = clip - 1;
+	const unsigned clipRange = 2 * clip - 2;
 	unsigned clipping = 0;
 
 	//If I and Q are next to each other with nothing else in between (one RX path), read each pair as a 32 bit word
@@ -2011,6 +2127,14 @@ bool IIOSDR::AcquireData()
 			//Refer the samples to the input, taking out the gain of the radio and whatever is in front of it
 			float scale = g_adcScale * pow(10, -GetInputGain(i, centerFreq, m_hwGain[i]) / 20);
 
+			//... and that of the decimator. (It can hide clipping, if what's clipping the ADC is filtered out)
+			int clip = g_adcClipCounts;
+			if(m_hwDecimated)
+			{
+				scale /= g_decimatorGain;
+				clip = g_adcClipCounts * g_decimatorGain;
+			}
+
 			string base = m_nickname + "." + GetOscilloscopeChannel(i)->GetHwname();
 			auto icap = AllocateAnalogWaveform(base + ".i");
 			icap->m_timescale = fs_per_sample;
@@ -2034,6 +2158,7 @@ bool IIOSDR::AcquireData()
 				block.step,
 				depth,
 				scale,
+				clip,
 				icap->m_samples.GetCpuPointer(),
 				qcap->m_samples.GetCpuPointer());
 			icap->MarkSamplesModifiedFromCpu();

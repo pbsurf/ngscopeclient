@@ -1825,6 +1825,118 @@ static double RmsPerRail(WaveformBase* iw, WaveformBase* qw)
 	return sqrt(sum / (2 * i->size()));
 }
 
+/**
+	@brief Checks the sample rates of the radio and of the capture device, which are different with the decimator on
+ */
+static void CheckRates(IIOContext* ctx, int64_t radio, int64_t capture)
+{
+	int64_t v;
+	REQUIRE(ctx->ReadChannelAttrInt(phy, "voltage0", false, "sampling_frequency", v));
+	REQUIRE(v == radio);
+	REQUIRE(ctx->ReadChannelAttrInt("cf-ad9361-lpc", "voltage0", false, "sampling_frequency", v));
+	REQUIRE(v == capture);
+}
+
+TEST_CASE("IIOSDR_Decimation")
+{
+	IIOContext* ctx;
+	auto sdr = MakeSDR("mock:pluto", ctx);
+	auto chan = sdr->GetChannel(0);
+
+	//Slower than the radio itself can go
+	auto rates = sdr->GetSampleRatesNonInterleaved();
+	REQUIRE(find(rates.begin(), rates.end(), 312500) != rates.end());
+	sdr->SetSampleRate(1000);
+	REQUIRE(sdr->GetSampleRate() == 260417);
+
+	//The radio runs at 8x the rate, so the transmitted tones can still go up to half of that (before and after the
+	//change gets to the hardware)
+	sdr->SetSampleRate(312500);
+	REQUIRE(sdr->GetTxToneFrequencyRange(0).second == 1250000);
+	sdr->SetTxToneFrequency(0, 0, -50000);
+	sdr->SetTxToneAmplitude(0, 0, 0.5);
+	sdr->SetTxToneFrequency(0, 1, 400000);
+	sdr->SetTxToneAmplitude(0, 1, 0.25);
+	sdr->SetCenterFrequency(0, 1000000000);
+	sdr->SetTxLOFrequency(1000000000);
+	sdr->SetGainMode(0, "manual");
+	sdr->SetGain(0, 20);
+	sdr->SetSampleDepth(4096);
+	sdr->BackgroundProcessing();
+	CheckRates(ctx, 2500000, 312500);
+	REQUIRE(sdr->GetSampleRate() == 312500);
+	REQUIRE(sdr->GetTxToneFrequencyRange(0).second == 1250000);
+	REQUIRE(sdr->GetTxToneFrequency(0, 1) == 400000);
+
+	auto capture = [&]()
+	{
+		sdr->BackgroundProcessing();
+		sdr->StartSingleTrigger();
+		REQUIRE(sdr->AcquireData());
+		REQUIRE(sdr->PopPendingWaveform());
+	};
+
+	//The time axis is that of the decimated samples. The other tone is filtered out, not aliased (to 87.5 kHz).
+	double expected = InputAmplitude(7 + 20*log10(0.5) - 10 - 30);
+	capture();
+	REQUIRE(chan->GetData(0)->m_timescale == 3200000000LL);
+	REQUIRE(ToneMagnitude(chan->GetData(0), chan->GetData(1), -50000) == Catch::Approx(expected).epsilon(0.05));
+	REQUIRE(ToneMagnitude(chan->GetData(0), chan->GetData(1), 87500) < expected / 30);
+	REQUIRE((chan->GetData(0)->m_flags & WaveformBase::WAVEFORM_CLIPPING) == 0);
+
+	//Clipping is still detected, although the ADC's full scale is lower after the decimator
+	sdr->SetGain(0, 71);
+	capture();
+	REQUIRE((chan->GetData(0)->m_flags & WaveformBase::WAVEFORM_CLIPPING) != 0);
+	sdr->SetGain(0, 20);
+
+	//From one decimated rate to another, and back to not decimating: at the rate the radio was already running at...
+	sdr->SetSampleRate(1000000);
+	sdr->BackgroundProcessing();
+	CheckRates(ctx, 8000000, 1000000);
+	sdr->SetSampleRate(312500);
+	sdr->BackgroundProcessing();
+	CheckRates(ctx, 2500000, 312500);
+	sdr->SetSampleRate(2500000);
+	sdr->BackgroundProcessing();
+	CheckRates(ctx, 2500000, 2500000);
+	REQUIRE(sdr->GetSampleRate() == 2500000);
+	REQUIRE(sdr->GetTxToneFrequencyRange(0).second == 1250000);
+	capture();
+	REQUIRE(chan->GetData(0)->m_timescale == 400000000);
+	REQUIRE(ToneMagnitude(chan->GetData(0), chan->GetData(1), -50000) == Catch::Approx(expected).epsilon(0.05));
+	REQUIRE(ToneMagnitude(chan->GetData(0), chan->GetData(1), 400000) == Catch::Approx(expected/2).epsilon(0.05));
+
+	//... and at another
+	sdr->SetSampleRate(312500);
+	sdr->BackgroundProcessing();
+	sdr->SetSampleRate(10000000);
+	sdr->BackgroundProcessing();
+	CheckRates(ctx, 10000000, 10000000);
+	REQUIRE(sdr->GetSampleRate() == 10000000);
+}
+
+TEST_CASE("IIOSDR_DecimatorLeftOn")
+{
+	//Another program left the decimator on: we have to notice when connecting, or the time axis would be wrong
+	auto transport = dynamic_cast<SCPIIIOTransport*>(SCPITransport::CreateTransport("iio", "mock:pluto"));
+	REQUIRE(transport != nullptr);
+	auto ctx = transport->GetContext();
+	REQUIRE(ctx->WriteChannelAttrInt(phy, "voltage0", false, "sampling_frequency", 40000000));
+	REQUIRE(ctx->WriteChannelAttrInt("cf-ad9361-lpc", "voltage0", false, "sampling_frequency", 5000000));
+	REQUIRE(!ctx->WriteChannelAttrInt("cf-ad9361-lpc", "voltage0", false, "sampling_frequency", 1000000));
+
+	auto sdr = SCPISDR::CreateSDR("iio", transport);
+	REQUIRE(sdr != nullptr);
+	REQUIRE(sdr->GetSampleRate() == 5000000);
+
+	//Setting a rate the radio can do itself turns it off
+	sdr->SetSampleRate(5000000);
+	sdr->BackgroundProcessing();
+	CheckRates(ctx, 5000000, 5000000);
+	REQUIRE(sdr->GetSampleRate() == 5000000);
+}
+
 TEST_CASE("IIOSDR_MockLoopback")
 {
 	IIOContext* ctx;

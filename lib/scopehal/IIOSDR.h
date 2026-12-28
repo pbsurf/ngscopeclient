@@ -211,6 +211,11 @@ protected:
 	bool ReadTone(size_t tx, size_t tone, TxTone& out);
 	void WriteTone(size_t tx, size_t tone, const TxTone& in);
 	std::string GetToneChannelName(size_t tx, size_t tone, bool q);
+	bool ReadCaptureRates(int64_t& full, int64_t& decimated);
+	bool IsDecimated(uint64_t rate);
+	uint64_t GetRadioSampleRate(uint64_t rate);
+	void WriteSampleRate(uint64_t rate);
+	bool ReadSampleRate(int64_t& rate);
 	int64_t GetCaptureBandwidth(uint64_t rate);
 	bool IsSweeping(bool enabled, int64_t span, uint64_t rate);
 	std::vector<int64_t> GetSweepFrequencies(int64_t center, int64_t span, uint64_t rate, size_t depth, double fraction);
@@ -282,6 +287,20 @@ protected:
 
 	///@brief Limits of the radio. Set at startup and never changes.
 	Limits m_limits;
+
+	/**
+		@brief True if the FPGA can decimate the received samples by g_decimation. Set at startup and never changes.
+
+		Then m_limits goes lower than what the radio itself can do (m_minRadioSampleRate), and below that we use the
+		decimator.
+	 */
+	bool m_hasDecimator;
+
+	///@brief True if the decimator is on now. Only touched by the instrument thread.
+	bool m_hwDecimated;
+
+	///@brief Lowest sample rate of the radio itself, before any decimation. Set at startup and never changes.
+	uint64_t m_minRadioSampleRate;
 
 	/**
 		@brief Lowest RX LO frequency the Linux driver will tune to. Set at startup and never changes.
