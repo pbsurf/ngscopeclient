@@ -109,6 +109,9 @@ static void print_help(FILE* stream)
 		"  --reconnect      reconnect to the instruments the session was using\n"
 		"  --offline        load the session for offline analysis\n"
 		"\n"
+		"  --crash-restart  tell the user that ngscopeclient was restarted after a\n"
+		"                   crash (used by Windows when it restarts ngscopeclient)\n"
+		"\n"
 		"Instrument connection strings:\n"
 		"  When starting a new session, you may provide one or more instrument\n"
 		"  connection strings as arguments, which will be added to the session.\n"
@@ -156,6 +159,7 @@ int main(int argc, char* argv[])
 	bool restore = false;
 	bool reconnectSession = false;
 	bool offlineSession = false;
+	bool crashRestart = false;
 	vector<string> instrumentConnectionStrings;
 	for(int i=1; i<argc; i++)
 	{
@@ -198,6 +202,12 @@ int main(int argc, char* argv[])
 		if (s == "--offline")
 		{
 			offlineSession = true;
+			continue;
+		}
+
+		if (s == "--crash-restart")
+		{
+			crashRestart = true;
 			continue;
 		}
 
@@ -325,6 +335,9 @@ int main(int argc, char* argv[])
 
 
 		auto& session = g_mainWindow->GetSession();
+
+		if(crashRestart)
+			g_mainWindow->SetCrashRestarted();
 
 		//Load a session on startup if requested
 		if(!sessionToOpen.empty())
@@ -535,6 +548,11 @@ int main(int argc, char* argv[])
 				g_mainWindow->Render();
 		}
 		HTTPExportServer::Get().SetTriggerRequestCallback(nullptr);
+
+		//The user is closing us, so don't come back if something crashes during shutdown
+		#ifdef _WIN32
+			UnregisterApplicationRestart();
+		#endif
 
 		//Save the session if the user asked for that
 		g_mainWindow->SaveSessionOnExit();

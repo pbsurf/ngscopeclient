@@ -328,6 +328,13 @@ public:
 		m_startupSessionMode = mode;
 	}
 
+	///@brief Tell the user we were restarted after a crash, once the startup session (if any) has been loaded
+	void SetCrashRestarted()
+	{
+		m_crashRestartTime = time(nullptr);
+		m_crashRestartNoticePending = true;
+	}
+
 	///@brief Gets a pointer to the tutorial wizard (if we have one open)
 	std::shared_ptr<TutorialWizard> GetTutorialWizard()
 	{ return m_tutorialDialog; }
@@ -538,6 +545,21 @@ protected:
 	///@brief Whether to ask how to open m_startupSession
 	StartupSessionMode m_startupSessionMode;
 
+	///@brief True if we still have to tell the user that we were restarted after a crash
+	bool m_crashRestartNoticePending;
+
+	///@brief When we were restarted after a crash
+	time_t m_crashRestartTime;
+
+	///@brief True once we've registered with the OS to be restarted after a crash
+	bool m_crashRestartRegistered;
+
+	///@brief Session file and mode we're registered to be restarted with
+	std::pair<std::string, bool> m_crashRestartSession;
+
+	void UpdateCrashRestartRegistration();
+	void ShowCrashRestartNotice();
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Session state
 
@@ -597,6 +619,9 @@ protected:
 
 	///@brief Current session file path
 	std::string m_sessionFileName;
+
+	///@brief False if the current session was loaded for offline analysis
+	bool m_sessionOnline;
 
 	///@brief Current session data directory (empty if the session is an archive)
 	std::string m_sessionDataDir;

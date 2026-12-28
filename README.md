@@ -112,6 +112,7 @@ Extract it with `tar xf ngscopeclient-linux-x64.tar.gz`, keeping the files toget
 * Numeric boxes keep the typed value when the instrument rounds it, and update while being stepped if it changes
 * A bare number typed in a numeric box keeps the unit and prefix shown before ("2" in a "1 MHz" box is 2 MHz)
 * `--reconnect` and `--offline` options to skip the reconnect prompt when opening a session from the command line
+* On Windows, ngscopeclient is restarted with the same session after a crash, and shows a message saying so
 * Better responsiveness in event-driven (power saving) mode
 * Simulated function generator (demofuncgen) for demos and UI testing
 * Fixed unit parsing that read a unit's first letter as a prefix ("5 mV" in millivolts, "2 m" in meters)

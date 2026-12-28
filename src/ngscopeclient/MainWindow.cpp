@@ -131,9 +131,13 @@ MainWindow::MainWindow(shared_ptr<QueueHandle> queue, bool maximized, bool resto
 	, m_traceAlpha(0.75)
 	, m_persistenceDecay(0.0)
 	, m_startupSessionMode(STARTUP_SESSION_PROMPT)
+	, m_crashRestartNoticePending(false)
+	, m_crashRestartTime(0)
+	, m_crashRestartRegistered(false)
 	, m_session(this)
 	, m_sessionClosing(true)	//reset a default session on the first frame after we start up
 	, m_fileLoadInProgress(false)
+	, m_sessionOnline(true)
 	, m_openOnline(false)
 	, m_showingLoadWarnings(false)
 	, m_loadConfirmationChecked(false)
@@ -353,6 +357,7 @@ void MainWindow::CloseSession()
 
 	m_sessionClosing = false;
 	m_sessionFileName = "";
+	m_sessionOnline = true;
 	m_sessionDataDir = "";
 	m_sessionReader = nullptr;
 }
@@ -781,6 +786,7 @@ void MainWindow::RenderUI()
 		m_lastWindowTitle = title;
 		SDL_SetWindowTitle(m_window, title.c_str());
 	}
+	UpdateCrashRestartRegistration();
 
 	auto defaultFont = GetFontPref("Appearance.General.default_font");
 	ImGui::PushFont(defaultFont.first, defaultFont.second);
@@ -902,6 +908,7 @@ void MainWindow::RenderUI()
 
 	//Handle error messages and other blocking notifications
 	RenderReconnectPopup();
+	ShowCrashRestartNotice();
 	RenderErrorPopup();
 	RenderLoadWarningPopup();
 
@@ -2271,6 +2278,86 @@ void MainWindow::ShowErrorPopup(const string& title, const string& msg)
 }
 
 /**
+	@brief Asks Windows to restart us with the current session if we crash (or hang and get closed)
+
+	Called every frame, but only does anything if the session file changed. Windows doesn't restart applications that
+	ran for less than 60 seconds, so a crash on startup can't cause a restart loop.
+
+	Does nothing on other platforms.
+ */
+void MainWindow::UpdateCrashRestartRegistration()
+{
+	#ifdef _WIN32
+		pair<string, bool> current(m_sessionFileName, m_sessionOnline);
+		if(m_crashRestartRegistered && (current == m_crashRestartSession))
+			return;
+		m_crashRestartRegistered = true;
+		m_crashRestartSession = current;
+
+		//Logging options aren't passed on, since reopening the log file would erase the log of the crash
+		wstring args = L"--crash-restart";
+		if(!m_sessionFileName.empty())
+		{
+			//SDL gives us command line arguments as UTF-8
+			int len = MultiByteToWideChar(CP_UTF8, 0, m_sessionFileName.c_str(), -1, nullptr, 0);
+			wstring wpath(max(len, 1), L'\0');
+			MultiByteToWideChar(CP_UTF8, 0, m_sessionFileName.c_str(), -1, wpath.data(), len);
+			wpath.resize(wpath.size() - 1);
+
+			error_code ec;
+			auto abspath = std::filesystem::absolute(std::filesystem::path(wpath), ec);
+			if(!ec)
+				wpath = abspath.wstring();
+
+			args += m_sessionOnline ? L" --reconnect \"" : L" --offline \"";
+			args += wpath + L"\"";
+		}
+
+		//Only after crashes and hangs, not when Windows installs updates
+		const DWORD flags = RESTART_NO_PATCH | RESTART_NO_REBOOT;
+		HRESULT hr = RegisterApplicationRestart(args.c_str(), flags);
+		if(FAILED(hr))
+		{
+			LogWarning("Can't register to be restarted after a crash (error 0x%08x)\n", static_cast<unsigned int>(hr));
+
+			//Don't come back with the previous session
+			UnregisterApplicationRestart();
+		}
+	#endif
+}
+
+/**
+	@brief Tells the user that we were restarted after a crash
+
+	Waits until the session has been loaded (or failed to load), since only one message can be shown at a time.
+ */
+void MainWindow::ShowCrashRestartNotice()
+{
+	if(!m_crashRestartNoticePending || !m_startupSession.empty() || m_showingLoadWarnings)
+		return;
+	m_crashRestartNoticePending = false;
+
+	char stime[64] = "";
+	auto t = localtime(&m_crashRestartTime);
+	if(t)
+		strftime(stime, sizeof(stime), "%Y-%m-%d %H:%M:%S", t);
+
+	string msg = string("ngscopeclient stopped unexpectedly and was restarted at ") + stime + ".\n\n";
+	if(m_sessionFileName.empty())
+		msg += "No session was reloaded.\n";
+	else
+		msg += string("The session was reloaded from \"") + m_sessionFileName + "\".\n";
+	msg += "Unsaved changes and waveform history were lost. The trigger was not restarted.";
+	LogWarning("%s\n", msg.c_str());
+
+	//If something went wrong loading the session, show both messages
+	if(!m_errorPopupTitle.empty())
+		m_errorPopupMessage = msg + "\n\n" + m_errorPopupTitle + ":\n" + m_errorPopupMessage;
+	else
+		ShowErrorPopup("Restarted after a crash", msg);
+}
+
+/**
 	@brief Popup message when reconnecting to a session
  */
 void MainWindow::RenderReconnectPopup()
@@ -2992,6 +3079,7 @@ void MainWindow::DoOpenFile(const string& sessionPath, bool online)
 
 		//Save file path immediately
 		m_sessionFileName = sessionPath;
+		m_sessionOnline = online;
 		m_sessionDataDir = datadir;
 		m_sessionReader = reader;
 
