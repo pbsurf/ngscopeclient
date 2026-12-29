@@ -36,6 +36,7 @@
 #include "../../lib/scopehal/SCPIIIOTransport.h"
 #include "../../lib/scopehal/SCPISDR.h"
 #include "../../lib/scopehal/IIOSDR.h"
+#include "../../lib/scopehal/IIOMockContext.h"
 
 #ifdef HAS_IIO
 
@@ -1159,6 +1160,99 @@ TEST_CASE("IIOSDR_JsonCalibrationSessionRoundTrip")
 	REQUIRE(sdr2->GetCalibrationFile(0) == json);
 	REQUIRE(sdr2->GetCalibrationError(0) == "");
 	REQUIRE(sdr2->GetCalibrationGain(0, 2000000000) == Catch::Approx(3));
+}
+
+TEST_CASE("IIOSDR_DeviceCalibration")
+{
+	//Creates an SDR with a calibration stored on it
+	auto make = [](const string& json)
+	{
+		auto transport = dynamic_cast<SCPIIIOTransport*>(SCPITransport::CreateTransport("iio", "mock:ad9361"));
+		REQUIRE(transport != nullptr);
+		auto mock = dynamic_cast<IIOMockContext*>(transport->GetContext());
+		REQUIRE(mock != nullptr);
+		mock->SetStoredCalibration(json);
+		auto sdr = SCPISDR::CreateSDR("iio", transport);
+		REQUIRE(sdr != nullptr);
+		return sdr;
+	};
+
+	//Nothing for RX2, and TX2 is broken
+	const string good =
+		"{\"serial\": \"MOCK-ad9361-0001\", \"notes\": \"x\", \"rx1\": [[3e9, 5], [1e9, 1]], "
+		"\"tx1\": [[1e9, -2.5]], \"tx2\": [[1e9]]}";
+
+	SECTION("Used when nothing is set")
+	{
+		auto sdr = make(good);
+		REQUIRE(sdr->IsUsingDeviceCalibration(0));
+		REQUIRE(sdr->GetCalibrationGain(0, 2000000000) == Catch::Approx(3));
+		REQUIRE(sdr->GetCalibrationFile(0) == "");
+		REQUIRE(!sdr->IsUsingDeviceCalibration(1));
+		REQUIRE(sdr->GetCalibrationGain(1, 2000000000) == 0);
+
+		REQUIRE(sdr->IsUsingDeviceTxCalibration(0));
+		REQUIRE(sdr->HasTxCalibration(0));
+		REQUIRE(sdr->GetTxToneFullScaleLevel(0, 0) == Catch::Approx(-2.5));
+		REQUIRE(!sdr->HasTxCalibration(1));
+	}
+
+	SECTION("Overridden by one that's set")
+	{
+		auto sdr = make(good);
+		REQUIRE(sdr->SetCalibrationFile(0, "[[1e9, 7]]"));
+		REQUIRE(!sdr->IsUsingDeviceCalibration(0));
+		REQUIRE(sdr->GetCalibrationGain(0, 2000000000) == Catch::Approx(7));
+
+		//One that can't be loaded is an error, not a reason to quietly use another
+		REQUIRE(!sdr->SetCalibrationFile(0, "[]"));
+		REQUIRE(!sdr->IsUsingDeviceCalibration(0));
+		REQUIRE(sdr->GetCalibrationGain(0, 2000000000) == 0);
+
+		REQUIRE(sdr->SetCalibrationFile(0, ""));
+		REQUIRE(sdr->GetCalibrationGain(0, 2000000000) == Catch::Approx(3));
+	}
+
+	SECTION("Sessions")
+	{
+		//RX1 uses what's on the device, TX1 has its own
+		auto sdr = make(good);
+		REQUIRE(sdr->SetTxCalibrationFile(0, "[[1e9, 4]]"));
+		IDTable table;
+		auto node = sdr->SerializeConfiguration(table);
+
+		//The device's isn't in the session
+		auto plain = make("");
+		IDTable idmap;
+		plain->LoadConfiguration(2, node, idmap);
+		REQUIRE(plain->GetCalibrationGain(0, 2000000000) == 0);
+		REQUIRE(plain->GetTxToneFullScaleLevel(0, 0) == Catch::Approx(4));
+
+		//but is still used after loading one that has none
+		auto sdr2 = make(good);
+		IDTable idmap2;
+		sdr2->LoadConfiguration(2, node, idmap2);
+		REQUIRE(sdr2->GetCalibrationGain(0, 2000000000) == Catch::Approx(3));
+		REQUIRE(!sdr2->IsUsingDeviceTxCalibration(0));
+		REQUIRE(sdr2->GetTxToneFullScaleLevel(0, 0) == Catch::Approx(4));
+	}
+
+	SECTION("Ignored")
+	{
+		for(string json : {
+			"{\"serial\": \"another\", \"rx1\": [[1e9, 1]], \"tx1\": [[1e9, 1]]}",
+			"{\"rx1\": [[1e9, 1]], \"tx1\": [[1e9, 1]]}",
+			"{\"serial\": \"MOCK-ad9361-0001\", \"rx1\": 5, \"tx1\": []}",
+			"[[1e9, 1]]",
+			"{\"serial\": \"MOCK-ad9361-0001\", \"rx1\": [[1e9",
+			"<html></html>" })
+		{
+			auto sdr = make(json);
+			REQUIRE(!sdr->IsUsingDeviceCalibration(0));
+			REQUIRE(!sdr->HasTxCalibration(0));
+			REQUIRE(sdr->GetCalibrationGain(0, 1000000000) == 0);
+		}
+	}
 }
 
 TEST_CASE("IIOSDR_Limits")

@@ -89,6 +89,12 @@ public:
 	virtual std::string GetUri() override;
 	virtual std::string GetDescription() override;
 	virtual std::map<std::string, std::string> GetAttributes() override;
+	virtual std::string ReadStoredCalibration() override
+	{ return m_storedCalibration; }
+
+	///@brief Sets what ReadStoredCalibration() returns (call this before creating the driver, which reads it once)
+	void SetStoredCalibration(const std::string& json)
+	{ m_storedCalibration = json; }
 
 	virtual std::vector<std::string> GetDeviceNames() override;
 	virtual bool HasDevice(const std::string& dev) override;
@@ -156,6 +162,7 @@ protected:
 	Variant m_variant;
 
 	std::map<std::string, std::string> m_ctxAttrs;
+	std::string m_storedCalibration;
 	std::vector<std::string> m_devices;
 
 	///@brief Maps "dev|dir|id-or-name" to the canonical channel ID

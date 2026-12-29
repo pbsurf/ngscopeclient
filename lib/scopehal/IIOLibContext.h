@@ -65,6 +65,7 @@ public:
 	virtual std::string GetUri() override;
 	virtual std::string GetDescription() override;
 	virtual std::map<std::string, std::string> GetAttributes() override;
+	virtual std::string ReadStoredCalibration() override;
 
 	virtual std::vector<std::string> GetDeviceNames() override;
 	virtual bool HasDevice(const std::string& dev) override;

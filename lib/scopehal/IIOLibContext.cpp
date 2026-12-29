@@ -36,11 +36,28 @@
 
 #ifdef HAS_IIO
 
+//Must come before scopehal.h so winsock2.h is included before windows.h
+#include "../third_party/cpp-httplib/httplib.h"
+
 #include "scopehal.h"
 #include "IIOLibContext.h"
 #include <iio.h>
 
 using namespace std;
+
+//Address of a PlutoSDR's network interface, unless it's been changed in its config.txt
+static const char* g_plutoDefaultHost = "192.168.2.1";
+
+//Where the calibration is on the web server of a PlutoSDR
+static const char* g_calibrationPath = "/calibration.json";
+
+//How long to wait for the web server to accept a connection, and for the whole request. It takes a few ms when the
+//radio is there, so this is only about not holding things up for long when it isn't.
+static const chrono::milliseconds g_httpConnectTimeout(500);
+static const chrono::milliseconds g_httpMaxTimeout(1000);
+
+//Largest reply we accept
+static const size_t g_httpMaxReply = 256 * 1024;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Construction / destruction
@@ -108,6 +125,50 @@ map<string, string> IIOLibContext::GetAttributes()
 			ret[name] = value ? value : "";
 	}
 	return ret;
+}
+
+/**
+	@brief Reads calibration.json from the web server of a PlutoSDR
+
+	IIO has no way to read files, but a PlutoSDR also has a network interface (over the same USB cable), with a web server
+	for its info page. The calibration has to be put there by a script on the radio, see the manual.
+ */
+string IIOLibContext::ReadStoredCalibration()
+{
+	auto attrs = GetAttributes();
+	if(attrs["hw_model"].find("PlutoSDR") == string::npos)
+		return "";
+
+	//If we're connected over the network libiio tells us the address. Over USB we don't know it, but it's nearly always
+	//the default. If that's some other radio the serial number won't match, so its calibration won't be used.
+	string host = attrs["ip,ip-addr"];
+	if(host.empty())
+	{
+		if(m_uri.find("usb:") != 0)
+			return "";
+		host = g_plutoDefaultHost;
+	}
+
+	httplib::Client client(host, 80);
+	client.set_connection_timeout(g_httpConnectTimeout);
+	client.set_max_timeout(g_httpMaxTimeout);
+	client.set_payload_max_length(g_httpMaxReply);
+	auto res = client.Get(g_calibrationPath);
+	if(res && (res->status == httplib::StatusCode::OK_200))
+		return res->body;
+
+	//A PlutoSDR always has a web server, so not being able to connect right away isn't normal
+	if(res.error() == httplib::Error::Connection)
+	{
+		LogWarning("Couldn't connect to http://%s to look for a calibration (is a firewall blocking this program?)\n",
+			host.c_str());
+	}
+	else
+	{
+		LogDebug("No calibration found at http://%s%s (%s)\n", host.c_str(), g_calibrationPath,
+			res ? ("status " + to_string(res->status)).c_str() : httplib::to_string(res.error()).c_str());
+	}
+	return "";
 }
 
 vector<string> IIOLibContext::GetDeviceNames()

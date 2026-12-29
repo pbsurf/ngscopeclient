@@ -96,6 +96,22 @@ The total gain taken out at the current center frequency is shown below these. T
 are saved in sessions; the calibration file is reloaded from disk when a session is opened (pasted JSON is saved
 in the session itself).
 
+A PlutoSDR can also carry its own calibration, which is used for any receive channel or transmit path whose calibration
+box is empty. It is not copied into sessions. It is read once, when connecting, from
+\texttt{http://<address>/calibration.json} on the web server of the radio (over USB the address is taken to be the
+default, 192.168.2.1), for example
+\begin{verbatim}
+{
+  "serial": "104473...",
+  "rx1": [[100e6, 11.5], [400e6, 12.0]],
+  "tx1": [[100e6, 1.9], [390e6, 9.1]]
+}
+\end{verbatim}
+The serial number has to be that of the radio (\texttt{hw\_serial}), otherwise the file is ignored. The points are in the
+same format as above. To set this up, save the file on the radio as \texttt{/mnt/jffs2/calibration.json}, which is kept
+when it is turned off, and have \texttt{/mnt/jffs2/autorun.sh}, which the radio runs at startup, link it into the web
+server: \texttt{ln -sf /mnt/jffs2/calibration.json /www/calibration.json}.
+
 Some things to be aware of:
 \begin{itemize}
 \item Transmit is limited to tones from the DDS. Arbitrary waveforms cannot be transmitted.

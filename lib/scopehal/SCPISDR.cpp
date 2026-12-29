@@ -509,33 +509,14 @@ static bool ParseJsonCalValue(const YAML::Node& node, bool (*parse)(const string
 }
 
 /**
-	@brief Parses JSON calibration data
+	@brief Parses an array of JSON calibration points
 
-	The points are either [frequency, gain] pairs or {"freq" (or "frequency"): ..., "gain": ...} objects, in an array
-	that's either the whole document or under a "points" key (so there can be other things alongside it).
+	The points are either [frequency, gain] pairs or {"freq" (or "frequency"): ..., "gain": ...} objects.
 
 	@return An empty string if it worked, otherwise why it didn't
  */
-static string ParseJsonCalibration(const string& json, vector<pair<double, float> >& points)
+static string ParseJsonCalibrationPoints(const YAML::Node& list, vector<pair<double, float> >& points)
 {
-	//yaml-cpp parses JSON, since that's (nearly) a subset of YAML
-	YAML::Node doc;
-	try
-	{
-		doc = YAML::Load(json);
-	}
-	catch(const YAML::Exception& e)
-	{
-		return "Not valid JSON: " + e.msg + " (line " + to_string(e.mark.line + 1) + ", column " +
-			to_string(e.mark.column + 1) + ")";
-	}
-
-	auto list = doc;
-	if(doc.IsMap() && doc["points"])
-		list = doc["points"];
-	if(!list.IsSequence())
-		return "Expected an array of points, or an object with a \"points\" array";
-
 	for(size_t n=0; n<list.size(); n++)
 	{
 		auto pt = list[n];
@@ -563,6 +544,36 @@ static string ParseJsonCalibration(const string& json, vector<pair<double, float
 	}
 
 	return "";
+}
+
+/**
+	@brief Parses JSON calibration data
+
+	The array of points is either the whole document or under a "points" key (so there can be other things alongside it).
+
+	@return An empty string if it worked, otherwise why it didn't
+ */
+static string ParseJsonCalibration(const string& json, vector<pair<double, float> >& points)
+{
+	//yaml-cpp parses JSON, since that's (nearly) a subset of YAML
+	YAML::Node doc;
+	try
+	{
+		doc = YAML::Load(json);
+	}
+	catch(const YAML::Exception& e)
+	{
+		return "Not valid JSON: " + e.msg + " (line " + to_string(e.mark.line + 1) + ", column " +
+			to_string(e.mark.column + 1) + ")";
+	}
+
+	auto list = doc;
+	if(doc.IsMap() && doc["points"])
+		list = doc["points"];
+	if(!list.IsSequence())
+		return "Expected an array of points, or an object with a \"points\" array";
+
+	return ParseJsonCalibrationPoints(list, points);
 }
 
 /**
@@ -685,10 +696,93 @@ bool SCPISDR::SetCalibrationFile(size_t i, const string& path)
 	return err.empty();
 }
 
+bool SCPISDR::SetDeviceCalibration(const string& json, const string& serial)
+{
+	YAML::Node doc;
+	try
+	{
+		doc = YAML::Load(json);
+	}
+	catch(const YAML::Exception& e)
+	{
+		LogWarning("Ignoring the calibration stored on the SDR, it's not valid JSON: %s\n", e.what());
+		return false;
+	}
+
+	if(!doc.IsMap() || !doc["serial"] || !doc["serial"].IsScalar())
+	{
+		LogWarning("Ignoring the calibration stored on the SDR, it has no serial number\n");
+		return false;
+	}
+	auto calSerial = doc["serial"].as<string>();
+	if(calSerial != serial)
+	{
+		LogWarning("Ignoring the calibration stored on the SDR, it's for serial number %s but this is %s\n",
+			calSerial.c_str(), serial.c_str());
+		return false;
+	}
+
+	bool found = false;
+	auto load = [&](const string& key, LevelCorrection& lc)
+	{
+		lc.m_devicePoints.clear();
+		auto list = doc[key];
+		if(!list)
+			return;
+
+		vector<pair<double, float> > points;
+		auto err = list.IsSequence() ? ParseJsonCalibrationPoints(list, points) : "Expected an array of points";
+		for(auto& p : points)
+		{
+			if(err.empty() && !isfinite(p.second))
+				err = "The gain at " + Unit(Unit::UNIT_HZ).PrettyPrint(p.first) + " is not a number";
+		}
+		if(!err.empty())
+		{
+			LogWarning("Ignoring \"%s\" in the calibration stored on the SDR: %s\n", key.c_str(), err.c_str());
+			return;
+		}
+		if(points.empty())
+			return;
+
+		sort(points.begin(), points.end());
+		lc.m_devicePoints = points;
+		found = true;
+		LogDebug("Found a calibration for %s stored on the SDR (%zu points)\n", key.c_str(), points.size());
+	};
+
+	size_t nchans = GetChannelCount();
+	size_t ntx = GetTxChannelCount();
+	lock_guard<recursive_mutex> lock(m_cacheMutex);
+	for(size_t i=0; i<nchans; i++)
+	{
+		if(HasLevelCorrection(i))
+			load("rx" + to_string(i+1), m_levelCorrection[i]);
+	}
+	for(size_t i=0; i<ntx; i++)
+		load("tx" + to_string(i+1), m_txLevelCorrection[i]);
+
+	if(!found)
+		LogWarning("The calibration stored on the SDR has nothing in it that we can use\n");
+	return found;
+}
+
+bool SCPISDR::IsUsingDeviceCalibration(size_t i)
+{
+	lock_guard<recursive_mutex> lock(m_cacheMutex);
+	return m_levelCorrection[i].IsUsingDevice();
+}
+
+bool SCPISDR::IsUsingDeviceTxCalibration(size_t tx)
+{
+	lock_guard<recursive_mutex> lock(m_cacheMutex);
+	return m_txLevelCorrection[tx].IsUsingDevice();
+}
+
 float SCPISDR::GetCalibrationGain(size_t i, int64_t freq)
 {
 	lock_guard<recursive_mutex> lock(m_cacheMutex);
-	return InterpolateCalibration(m_levelCorrection[i].m_calPoints, freq);
+	return InterpolateCalibration(m_levelCorrection[i].GetPoints(), freq);
 }
 
 float SCPISDR::GetInputGain(size_t i, int64_t freq, float rxGain)
@@ -864,7 +958,7 @@ bool SCPISDR::SetTxCalibrationFile(size_t tx, const string& path)
 bool SCPISDR::HasTxCalibration(size_t tx)
 {
 	lock_guard<recursive_mutex> lock(m_cacheMutex);
-	return !m_txLevelCorrection[tx].m_calPoints.empty();
+	return !m_txLevelCorrection[tx].GetPoints().empty();
 }
 
 float SCPISDR::GetTxToneFullScaleLevel(size_t tx, size_t tone)
@@ -874,7 +968,7 @@ float SCPISDR::GetTxToneFullScaleLevel(size_t tx, size_t tone)
 
 	lock_guard<recursive_mutex> lock(m_cacheMutex);
 	auto& lc = m_txLevelCorrection[tx];
-	return InterpolateCalibration(lc.m_calPoints, freq) + lc.m_externalGain;
+	return InterpolateCalibration(lc.GetPoints(), freq) + lc.m_externalGain;
 }
 
 float SCPISDR::GetTxToneLevel(size_t tx, size_t tone)

@@ -176,10 +176,33 @@ public:
 	///@brief Gets the reason the calibration file of channel i couldn't be loaded, or an empty string if it was
 	std::string GetCalibrationError(size_t i);
 
+	/**
+		@brief Sets the calibration stored on the radio itself, used by channels and transmit paths which have none set
+
+		This is separate from SetCalibrationFile() and SetTxCalibrationFile(), which take priority, and isn't saved in
+		sessions. For drivers to call when they connect.
+
+		The JSON is an object with the serial number of the radio under "serial", and an array of points (in the format
+		SetCalibrationFile() takes) for each receive channel under "rx1", "rx2"... and each transmit path under "tx1",
+		"tx2"... All but the serial number are optional, and other keys are ignored.
+
+		@param json		The calibration
+		@param serial	Serial number of the radio. The calibration is ignored if it's for another one.
+
+		@return			True if at least one channel or transmit path got a calibration (otherwise the reason is logged)
+	 */
+	bool SetDeviceCalibration(const std::string& json, const std::string& serial);
+
+	///@brief Returns true if channel i has no calibration set, so is using the one stored on the radio
+	bool IsUsingDeviceCalibration(size_t i);
+
+	///@brief Returns true if transmit path tx has no calibration set, so is using the one stored on the radio
+	bool IsUsingDeviceTxCalibration(size_t tx);
+
 	///@brief Checks if a calibration passed to SetCalibrationFile() is JSON data rather than a path (starts with { or [)
 	static bool IsCalibrationJson(const std::string& cal);
 
-	///@brief Gets the gain from the calibration file of channel i at a frequency, in dB (zero if there's no file)
+	///@brief Gets the gain from the calibration of channel i at a frequency, in dB (zero if there's no calibration)
 	float GetCalibrationGain(size_t i, int64_t freq);
 
 	/**
@@ -404,6 +427,17 @@ protected:
 
 		///@brief Calibration points as (frequency in Hz, gain in dB), sorted by frequency
 		std::vector<std::pair<double, float> > m_calPoints;
+
+		///@brief Calibration points stored on the radio, used if no calibration file is set
+		std::vector<std::pair<double, float> > m_devicePoints;
+
+		///@brief Returns true if the calibration stored on the radio is the one to use
+		bool IsUsingDevice() const
+		{ return m_calFile.empty() && !m_devicePoints.empty(); }
+
+		///@brief Gets the calibration points to use (none if a calibration file is set but couldn't be loaded)
+		const std::vector<std::pair<double, float> >& GetPoints() const
+		{ return IsUsingDevice() ? m_devicePoints : m_calPoints; }
 	};
 
 	///@brief Level correction settings, indexed by channel. Protected by m_cacheMutex

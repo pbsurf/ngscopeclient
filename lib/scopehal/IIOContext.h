@@ -115,6 +115,17 @@ public:
 	///@brief Gets the context attributes (hw_model, hw_serial, fw_version, etc)
 	virtual std::map<std::string, std::string> GetAttributes() =0;
 
+	/**
+		@brief Reads the calibration stored on the device, if there is one
+
+		This may have to talk to the device over the network, so can take a second or so if it's not reachable.
+
+		@return		Calibration for SCPISDR::SetDeviceCalibration(), or an empty string if there isn't one. Nothing has
+					been checked, including whether it's for this device.
+	 */
+	virtual std::string ReadStoredCalibration()
+	{ return ""; }
+
 	//Topology
 	virtual std::vector<std::string> GetDeviceNames() =0;
 	virtual bool HasDevice(const std::string& dev) =0;

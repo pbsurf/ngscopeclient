@@ -343,7 +343,8 @@ void ChannelPropertiesDialog::RenderLevelCorrection(SCPISDR* sdr, size_t index, 
 	ImGui::SameLine();
 	ImGui::TextUnformatted("Calibration file");
 	HelpMarker(
-		"Gain of the radio vs frequency, used to correct the signal level. Leave empty for no calibration.\n\n"
+		"Gain of the radio vs frequency, used to correct the signal level. Leave empty to use the "
+		"calibration stored on the radio, if it has one, or otherwise none.\n\n"
 		"The gain is how many dB higher than it should the level reads with no calibration, no external gain, and "
 		"0 dB receive gain. It's interpolated linearly between points.\n\n"
 		"Either a text file with a frequency and a gain on each line, for example\n"
@@ -364,6 +365,9 @@ void ChannelPropertiesDialog::RenderLevelCorrection(SCPISDR* sdr, size_t index, 
 		ImGui::PopStyleColor();
 	}
 
+	if(sdr->IsUsingDeviceCalibration(index))
+		ImGui::TextDisabled("Using the calibration stored on the radio");
+
 	//Show what all of that adds up to at the current LO
 	int64_t freq = sdr->GetCenterFrequency(index);
 	float rxGain = sdr->HasGainControl(index) ? sdr->GetGain(index) : 0;
@@ -373,7 +377,7 @@ void ChannelPropertiesDialog::RenderLevelCorrection(SCPISDR* sdr, size_t index, 
 		db.PrettyPrint(total).c_str());
 	HelpMarker(
 		"Total gain taken out of the signal level at the current center frequency: the receive gain, plus the "
-		"external gain, plus the gain from the calibration file.");
+		"external gain, plus the gain from the calibration.");
 }
 
 /**

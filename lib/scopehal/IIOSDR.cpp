@@ -407,6 +407,11 @@ IIOSDR::IIOSDR(SCPITransport* transport)
 	//Adopt whatever the radio is currently doing rather than stomping on it
 	ReadHardwareConfiguration();
 
+	//If the radio has its own calibration, use that for anything the session doesn't have one for
+	auto cal = m_ctx->ReadStoredCalibration();
+	if(!cal.empty())
+		SetDeviceCalibration(cal, m_ctx->GetAttributes()["hw_serial"]);
+
 	//Default range is the full scale of the ADC, referred to the input
 	for(size_t i=0; i<m_numRx; i++)
 	{

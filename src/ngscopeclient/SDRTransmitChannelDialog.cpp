@@ -232,8 +232,8 @@ void SDRTransmitChannelDialog::RenderCalibration(SCPISDR* sdr, float width)
 	ImGui::SameLine();
 	ImGui::TextUnformatted("Calibration file");
 	HelpMarker(
-		"Output level of the radio vs frequency, so tone levels can be shown and set in dBm. Leave empty for no "
-		"calibration.\n\n"
+		"Output level of the radio vs frequency, so tone levels can be shown and set in dBm. Leave empty to use "
+		"the calibration stored on the radio, if it has one, or otherwise none.\n\n"
 		"Each point is the level in dBm of a single tone at 100% amplitude and 0 dB gain, at an RF frequency (TX LO "
 		"plus tone frequency). It's interpolated linearly between points. To measure a point, turn on one tone at a "
 		"moderate setting (for example -10 dB gain and 50%), measure its level, and add back the attenuation and "
@@ -255,6 +255,9 @@ void SDRTransmitChannelDialog::RenderCalibration(SCPISDR* sdr, float width)
 		ImGui::TextWrapped("%s", err.c_str());
 		ImGui::PopStyleColor();
 	}
+
+	if(sdr->IsUsingDeviceTxCalibration(tx))
+		ImGui::TextDisabled("Using the calibration stored on the radio");
 
 	//Show what that adds up to for each tone
 	if(!sdr->HasTxCalibration(tx))
