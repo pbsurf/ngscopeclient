@@ -258,9 +258,18 @@ endif()
 #Needed to run from tree without install because Windows does not support RPATH and will otherwise not be able to find DLLs
 if(WIN32)
 add_custom_command(TARGET ngscopeclient POST_BUILD
-	COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_RUNTIME_DLLS:ngscopeclient> $<TARGET_FILE_DIR:ngscopeclient>
+	COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:ngscopeclient> $<TARGET_FILE_DIR:ngscopeclient>
 	COMMAND_EXPAND_LISTS
 	)
+endif()
+
+#Rename ngscopeclient.exe if it's running, so it doesn't have to be closed to link a new one
+#(copy_if_different above is for the same reason: the DLLs can't be overwritten either, but they rarely change)
+if(MSVC)
+	add_custom_command(TARGET ngscopeclient PRE_LINK
+		COMMAND call "$<SHELL_PATH:${CMAKE_SOURCE_DIR}/scripts/unlock-exe.bat>" "$<SHELL_PATH:$<TARGET_FILE:ngscopeclient>>"
+		VERBATIM
+		)
 endif()
 
 #/openmp:llvm needs libomp140.x86_64.dll, which isn't a CMake target so TARGET_RUNTIME_DLLS misses it.
