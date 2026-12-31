@@ -135,6 +135,7 @@ bool SCPILxiTransport::SendCommand(const string& cmd)
 	//Need the cast when using liblxi versions prior to 63ea109 because they don't have "const" on the argument.
 	//It doesn't actually change the inputs, so safe to cast.
 	int result = lxi_send(m_device, const_cast<char*>(&cmd[0]), cmd.length(), m_timeout);
+	ReportTransfer(TRANSFER_SEND, result != LXI_ERROR);
 
 	m_data_in_staging_buf = 0;
 	m_data_offset = 0;
@@ -172,7 +173,8 @@ void SCPILxiTransport::SendRawData(size_t len, const unsigned char* buf)
 
 	//Need the cast when using liblxi versions prior to 63ea109 because they don't have "const" on the argument.
 	//It doesn't actually change the inputs, so safe to cast.
-	lxi_send(m_device, const_cast<char*>(reinterpret_cast<const char*>(buf)), len, m_timeout);
+	int result = lxi_send(m_device, const_cast<char*>(reinterpret_cast<const char*>(buf)), len, m_timeout);
+	ReportTransfer(TRANSFER_SEND, result != LXI_ERROR);
 }
 
 size_t SCPILxiTransport::ReadRawData(size_t len, unsigned char* buf, std::function<void(float)> /*progress*/)
@@ -190,6 +192,7 @@ size_t SCPILxiTransport::ReadRawData(size_t len, unsigned char* buf, std::functi
 		if (m_data_in_staging_buf == 0)
 		{
 			m_data_in_staging_buf = lxi_receive(m_device, (char *)m_staging_buf, m_staging_buf_size, m_timeout);
+			ReportTransfer(TRANSFER_RECEIVE, m_data_in_staging_buf != LXI_ERROR);
 			if (m_data_in_staging_buf == LXI_ERROR)
 				m_data_in_staging_buf = 0;
 			m_data_offset = 0;

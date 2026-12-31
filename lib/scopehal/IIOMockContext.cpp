@@ -123,7 +123,9 @@ unique_ptr<IIOContext> IIOMockContext::Create(const string& uri)
 }
 
 IIOMockContext::IIOMockContext(const string& uri, const Variant& variant)
-	: m_uri(uri)
+	: m_connectionLost(false)
+	, m_communicationError(false)
+	, m_uri(uri)
 	, m_variant(variant)
 	, m_rxSynthFromRegisters(false)
 	, m_decimate(false)
@@ -330,9 +332,24 @@ bool IIOMockContext::HasChannelAttr(const string& dev, const string& chan, bool 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Attribute access
 
+/**
+	@brief Fails if we're simulating a lost connection. Call this in everything that would talk to the device.
+ */
+bool IIOMockContext::CheckConnection()
+{
+	bool lost = m_connectionLost;
+	m_communicationError = lost;
+	if(lost)
+		LogError("Mock IIO device: %s\n", strerror(EIO));
+	return !lost;
+}
+
 bool IIOMockContext::ReadAttr(
 	const string& dev, const string& chan, bool output, const string& attr, string& value)
 {
+	if(!CheckConnection())
+		return false;
+
 	auto it = m_attrs.find(MakeKey(dev, chan, output, attr));
 	if(it == m_attrs.end())
 	{
@@ -351,6 +368,9 @@ bool IIOMockContext::ReadAttr(
 bool IIOMockContext::WriteAttr(
 	const string& dev, const string& chan, bool output, const string& attr, const string& value)
 {
+	if(!CheckConnection())
+		return false;
+
 	string key = MakeKey(dev, chan, output, attr);
 	string what = dev + "/" + chan + "/" + attr;
 
@@ -584,6 +604,9 @@ bool IIOMockContext::ReadRegister(const string& dev, uint32_t addr, uint32_t& va
 {
 	lock_guard<recursive_mutex> lock(m_mutex);
 
+	if(!CheckConnection())
+		return false;
+
 	if(dev != g_phy)
 	{
 		LogError("Failed to read IIO register %s/0x%03x: %s\n", dev.c_str(), addr, strerror(ENODEV));
@@ -598,6 +621,9 @@ bool IIOMockContext::ReadRegister(const string& dev, uint32_t addr, uint32_t& va
 bool IIOMockContext::WriteRegister(const string& dev, uint32_t addr, uint32_t value)
 {
 	lock_guard<recursive_mutex> lock(m_mutex);
+
+	if(!CheckConnection())
+		return false;
 
 	if( (dev != g_phy) || (value > 0xFF) )
 	{
@@ -731,6 +757,9 @@ bool IIOMockContext::CaptureBlock(
 	size_t /*discard*/,
 	const function<void(const IIOSampleBlock&)>& consume)
 {
+	if(!CheckConnection())
+		return false;
+
 	if(dev != g_rxData)
 	{
 		LogError("Mock IIO device \"%s\" is not capable of streaming\n", dev.c_str());

@@ -97,13 +97,13 @@ string SCPITwinLanTransport::GetConnectionString()
 
 size_t SCPITwinLanTransport::ReadRawData(size_t len, unsigned char* buf, std::function<void(float)> /*progress*/)
 {
-	if(m_secondarysocket.RecvLooped(buf, len))
-		return len;
-	else
-		return 0;
+	//This socket has no timeout, so waiting for a trigger doesn't count as a failure
+	bool ok = m_secondarysocket.RecvLooped(buf, len);
+	ReportTransfer(TRANSFER_DATA_RECEIVE, ok);
+	return ok ? len : 0;
 }
 
 void SCPITwinLanTransport::SendRawData(size_t len, const unsigned char* buf)
 {
-	m_secondarysocket.SendLooped(buf, len);
+	ReportTransfer(TRANSFER_DATA_SEND, m_secondarysocket.SendLooped(buf, len));
 }

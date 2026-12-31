@@ -198,11 +198,13 @@ string SCPIPicoTransport::ReadReply(bool /*endOnSemicolon*/, [[maybe_unused]] fu
 	if(!m_cond.wait_for(lock, chrono::seconds(5), [&]{ return !m_replies.empty(); }))
 	{
 		LogWarning("SCPIPicoTransport: timed out waiting for a reply from the bridge\n");
+		ReportTransfer(TRANSFER_RECEIVE, false);
 		return "";
 	}
 
 	string reply = m_replies.front();
 	m_replies.pop_front();
+	ReportTransfer(TRANSFER_RECEIVE, true);
 	return reply;
 }
 
@@ -224,7 +226,11 @@ size_t SCPIPicoTransport::ReadRawData(size_t len, unsigned char* buf, std::funct
 {
 	if(!m_server)
 		return 0;
-	return m_server->GetDataPipe().Read(buf, len, 5000);
+
+	//Drivers only read once there's data, so running out of it halfway isn't normal
+	size_t got = m_server->GetDataPipe().Read(buf, len, 5000);
+	ReportTransfer(TRANSFER_DATA_RECEIVE, got == len);
+	return got;
 }
 
 ///@brief Returns true if there's waveform data waiting to be read

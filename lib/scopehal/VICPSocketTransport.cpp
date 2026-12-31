@@ -248,7 +248,7 @@ string VICPSocketTransport::ReadReply([[maybe_unused]] bool endOnSemicolon, func
 
 void VICPSocketTransport::SendRawData(size_t len, const unsigned char* buf)
 {
-	m_socket.SendLooped(buf, len);
+	ReportTransfer(TRANSFER_SEND, m_socket.SendLooped(buf, len));
 }
 
 size_t VICPSocketTransport::ReadRawData(size_t len, unsigned char* buf, function<void(float)> progress)
@@ -270,6 +270,7 @@ size_t VICPSocketTransport::ReadRawData(size_t len, unsigned char* buf, function
 		if(!m_socket.RecvLooped(buf + pos, n))
 		{
 			LogTrace("Failed to get %zu bytes (@ pos %zu)\n", len, pos);
+			ReportTransfer(TRANSFER_RECEIVE, false);
 			return 0;
 		}
 		pos += n;
@@ -280,6 +281,7 @@ size_t VICPSocketTransport::ReadRawData(size_t len, unsigned char* buf, function
 	}
 
 	LogTrace("Got %zu bytes\n", len);
+	ReportTransfer(TRANSFER_RECEIVE, true);
 	return len;
 }
 

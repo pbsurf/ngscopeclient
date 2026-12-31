@@ -43,7 +43,8 @@ SCPITransport::CreateMapType SCPITransport::m_createprocs;
 SCPITransport::EnumEndpointsMapType SCPITransport::m_enumEndpointsProcs;
 
 SCPITransport::SCPITransport()
-	: m_rateLimitingEnabled(false)
+	: m_failedTransfers(0)
+	, m_rateLimitingEnabled(false)
 	, m_rateLimitingInterval(0)
 {
 }

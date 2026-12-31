@@ -61,6 +61,12 @@ bool SCPIIIOTransport::IsConnected()
 	return m_context != nullptr;
 }
 
+bool SCPIIIOTransport::HasCommunicationError()
+{
+	//Drivers talk to the device through the context rather than through us
+	return m_context && m_context->HasCommunicationError();
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Actual transport code
 

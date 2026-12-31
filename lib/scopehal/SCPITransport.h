@@ -37,6 +37,7 @@
 #ifndef SCPITransport_h
 #define SCPITransport_h
 
+#include <atomic>
 #include <chrono>
 
 struct TransportEndpoint
@@ -92,6 +93,18 @@ public:
 	virtual bool IsConnected() =0;
 
 	/**
+		@brief Returns true if we're having trouble talking to the instrument
+
+		Unlike IsConnected(), which only says if the connection could be opened, this is about the last time the
+		connection was used. It goes back to false once the same kind of transfer works again. Nothing is sent to find
+		out, so a lost connection isn't noticed until something uses it.
+
+		Can be called from any thread, and never blocks.
+	 */
+	virtual bool HasCommunicationError()
+	{ return m_failedTransfers != 0; }
+
+	/**
 		@brief Enables rate limiting. Rate limiting is only applied to the queued command API.
 
 		The rate limiting feature ensures a minimum delay between SCPI commands. This severely degrades performance and
@@ -141,6 +154,37 @@ public:
 
 protected:
 	void RateLimitingWait();
+
+	/**
+		@brief Kinds of transfers, for ReportTransfer()
+
+		These are kept apart so that one kind working doesn't hide that another doesn't. For example, sending to an
+		instrument that was unplugged from the network works for a while, and some have a separate data connection.
+	 */
+	enum TransferType
+	{
+		TRANSFER_SEND			= 1,
+		TRANSFER_RECEIVE		= 2,
+		TRANSFER_DATA_SEND		= 4,
+		TRANSFER_DATA_RECEIVE	= 8
+	};
+
+	/**
+		@brief Records whether a transfer worked, for HasCommunicationError()
+
+		Transports should call this for everything they send or receive, except for timeouts that are expected in normal
+		use (such as waiting for a trigger).
+	 */
+	void ReportTransfer(TransferType type, bool ok)
+	{
+		if(ok)
+			m_failedTransfers &= ~static_cast<uint32_t>(type);
+		else
+			m_failedTransfers |= type;
+	}
+
+	///@brief Mask of the TransferTypes that didn't work the last time
+	std::atomic<uint32_t> m_failedTransfers;
 
 	//Class enumeration
 	typedef std::map< std::string, CreateProcType > CreateMapType;

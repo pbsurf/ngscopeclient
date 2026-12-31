@@ -142,7 +142,9 @@ bool SCPISocketTransport::SendCommand(const string& cmd)
 {
 	LogTrace("[%s] Sending %s\n", m_hostname.c_str(), cmd.c_str());
 	string tempbuf = cmd + "\n";
-	return m_socket.SendLooped((unsigned char*)tempbuf.c_str(), tempbuf.length());
+	bool ok = m_socket.SendLooped((unsigned char*)tempbuf.c_str(), tempbuf.length());
+	ReportTransfer(TRANSFER_SEND, ok);
+	return ok;
 }
 
 string SCPISocketTransport::ReadReply(bool endOnSemicolon, [[maybe_unused]] function<void(float)> progress)
@@ -150,15 +152,20 @@ string SCPISocketTransport::ReadReply(bool endOnSemicolon, [[maybe_unused]] func
 	//FIXME: there *has* to be a more efficient way to do this...
 	char tmp = ' ';
 	string ret;
+	bool ok = true;
 	while(true)
 	{
 		if(!m_socket.RecvLooped((unsigned char*)&tmp, 1))
+		{
+			ok = false;
 			break;
+		}
 		if( (tmp == '\n') || ( (tmp == ';') && endOnSemicolon ) )
 			break;
 		else
 			ret += tmp;
 	}
+	ReportTransfer(TRANSFER_RECEIVE, ok);
 	LogTrace("[%s] Got %s\n", m_hostname.c_str(), ret.c_str());
 	return ret;
 }
@@ -170,7 +177,7 @@ void SCPISocketTransport::FlushRXBuffer(void)
 
 void SCPISocketTransport::SendRawData(size_t len, const unsigned char* buf)
 {
-	m_socket.SendLooped(buf, len);
+	ReportTransfer(TRANSFER_SEND, m_socket.SendLooped(buf, len));
 }
 
 size_t SCPISocketTransport::ReadRawData(size_t len, unsigned char* buf, std::function<void(float)> progress)
@@ -192,6 +199,7 @@ size_t SCPISocketTransport::ReadRawData(size_t len, unsigned char* buf, std::fun
 		if(!m_socket.RecvLooped(buf + pos, n))
 		{
 			LogTrace("Failed to get %zu bytes (@ pos %zu)\n", len, pos);
+			ReportTransfer(TRANSFER_RECEIVE, false);
 			return 0;
 		}
 		pos += n;
@@ -202,6 +210,7 @@ size_t SCPISocketTransport::ReadRawData(size_t len, unsigned char* buf, std::fun
 	}
 
 	LogTrace("Got %zu bytes\n", len);
+	ReportTransfer(TRANSFER_RECEIVE, true);
 	return len;
 }
 

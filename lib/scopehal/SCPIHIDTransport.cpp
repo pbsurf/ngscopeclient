@@ -111,7 +111,9 @@ bool SCPIHIDTransport::SendCommand(const string& cmd)
 	lock_guard<recursive_mutex> lock(m_transportMutex);
 	LogTrace("Sending %s\n", cmd.c_str());
 	string tempbuf = cmd + "\n";
-	return (m_hid.Write((unsigned char*)tempbuf.c_str(), tempbuf.length())>=0);
+	bool ok = (m_hid.Write((unsigned char*)tempbuf.c_str(), tempbuf.length())>=0);
+	ReportTransfer(TRANSFER_SEND, ok);
+	return ok;
 }
 
 string SCPIHIDTransport::ReadReply(
@@ -120,7 +122,9 @@ string SCPIHIDTransport::ReadReply(
 {	// Max HID report size is 1024 byte according to literature
 	unsigned char buffer[1025];
 	string ret;
-	if(m_hid.Read((unsigned char*)&buffer, 1024)>=0)
+	bool ok = (m_hid.Read((unsigned char*)&buffer, 1024)>=0);
+	ReportTransfer(TRANSFER_RECEIVE, ok);
+	if(ok)
 	{
 		buffer[1024] = 0;
 		ret = string((char*)buffer);
@@ -133,6 +137,7 @@ void SCPIHIDTransport::SendRawData(size_t len, const unsigned char* buf)
 {
 	lock_guard<recursive_mutex> lock(m_transportMutex);
 	int result = m_hid.Write(buf, len);
+	ReportTransfer(TRANSFER_SEND, result >= 0);
 	if(result < 0)
 	{
 		LogError("Error code %d  while sending %zu bytes.\n", result, len);
@@ -151,6 +156,7 @@ size_t SCPIHIDTransport::ReadRawData(
 	[[maybe_unused]] function<void(float)> progress)
 {
 	int result = m_hid.Read(buf, len);
+	ReportTransfer(TRANSFER_RECEIVE, result >= 0);
 	if(result < 0)
 	{
 		LogWarning("Error code %d while getting %zu bytes from HID device.\n", result, len);

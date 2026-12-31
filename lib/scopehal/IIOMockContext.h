@@ -86,6 +86,13 @@ public:
 
 	static std::unique_ptr<IIOContext> Create(const std::string& uri);
 
+	virtual bool HasCommunicationError() override
+	{ return m_communicationError; }
+
+	///@brief Simulates losing the connection (everything that talks to the device fails) or getting it back
+	void SetConnectionLost(bool lost)
+	{ m_connectionLost = lost; }
+
 	virtual std::string GetUri() override;
 	virtual std::string GetDescription() override;
 	virtual std::map<std::string, std::string> GetAttributes() override;
@@ -157,6 +164,14 @@ protected:
 		const std::string& value);
 	bool ReadAttr(const std::string& dev, const std::string& chan, bool output, const std::string& attr,
 		std::string& value);
+
+	bool CheckConnection();
+
+	///@brief True if we're simulating a lost connection
+	std::atomic<bool> m_connectionLost;
+
+	///@brief True if the connection was lost the last time something used it
+	std::atomic<bool> m_communicationError;
 
 	std::string m_uri;
 	Variant m_variant;

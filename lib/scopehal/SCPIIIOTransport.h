@@ -73,6 +73,7 @@ public:
 
 	virtual bool IsCommandBatchingSupported() override;
 	virtual bool IsConnected() override;
+	virtual bool HasCommunicationError() override;
 
 	virtual void FlushRXBuffer() override;
 

@@ -34,6 +34,7 @@
  */
 #include "../../lib/scopehal/scopehal.h"
 #include "../../lib/scopehal/SCPIIIOTransport.h"
+#include "../../lib/scopehal/SCPINullTransport.h"
 #include "../../lib/scopehal/SCPISDR.h"
 #include "../../lib/scopehal/IIOSDR.h"
 #include "../../lib/scopehal/IIOMockContext.h"
@@ -625,6 +626,73 @@ TEST_CASE("IIOSDR_ContinuousAndDisabledChannels")
 
 	sdr->Stop();
 	REQUIRE(!sdr->IsTriggerArmed());
+}
+
+TEST_CASE("IIOSDR_CommunicationError")
+{
+	IIOContext* ctx;
+	auto sdr = MakeSDR("mock:ad9363", ctx);
+	auto mock = dynamic_cast<IIOMockContext*>(ctx);
+	REQUIRE(mock != nullptr);
+	auto transport = dynamic_pointer_cast<SCPIDevice>(sdr)->GetTransport();
+	sdr->SetSampleDepth(1024);
+
+	sdr->Start();
+	REQUIRE(sdr->AcquireData());
+	REQUIRE(!transport->HasCommunicationError());
+
+	//An error that comes from the device isn't a communication error
+	string value;
+	REQUIRE(!ctx->ReadDeviceAttr(phy, "no_such_attribute", value));
+	REQUIRE(!transport->HasCommunicationError());
+
+	//Losing the connection isn't noticed until it's used
+	mock->SetConnectionLost(true);
+	REQUIRE(!transport->HasCommunicationError());
+	REQUIRE(!sdr->AcquireData());
+	REQUIRE(transport->HasCommunicationError());
+	REQUIRE(!sdr->IsTriggerArmed());
+
+	//It stays that way while nothing uses the connection, and after trying again
+	sdr->BackgroundProcessing();
+	REQUIRE(transport->HasCommunicationError());
+	sdr->Start();
+	REQUIRE(!sdr->AcquireData());
+	REQUIRE(transport->HasCommunicationError());
+
+	//Cleared once it works again
+	mock->SetConnectionLost(false);
+	sdr->Start();
+	REQUIRE(sdr->AcquireData());
+	REQUIRE(!transport->HasCommunicationError());
+}
+
+/**
+	@brief Transport that does nothing, to test the bookkeeping in SCPITransport
+ */
+class ReportingTransport : public SCPINullTransport
+{
+public:
+	ReportingTransport()
+		: SCPINullTransport("")
+	{}
+
+	using SCPITransport::ReportTransfer;
+	using SCPITransport::TRANSFER_SEND;
+	using SCPITransport::TRANSFER_RECEIVE;
+};
+
+TEST_CASE("SCPITransport_CommunicationError")
+{
+	ReportingTransport t;
+	REQUIRE(!t.HasCommunicationError());
+
+	//Being able to send doesn't hide that there are no replies
+	t.ReportTransfer(ReportingTransport::TRANSFER_RECEIVE, false);
+	t.ReportTransfer(ReportingTransport::TRANSFER_SEND, true);
+	REQUIRE(t.HasCommunicationError());
+	t.ReportTransfer(ReportingTransport::TRANSFER_RECEIVE, true);
+	REQUIRE(!t.HasCommunicationError());
 }
 
 TEST_CASE("IIOSDR_TwoChannels")

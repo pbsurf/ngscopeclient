@@ -39,6 +39,7 @@
 #ifndef IIOContext_h
 #define IIOContext_h
 
+#include <atomic>
 #include <functional>
 
 /**
@@ -105,6 +106,13 @@ public:
 		@return		List of (URI, description) pairs
 	 */
 	static std::vector<std::pair<std::string, std::string> > Scan();
+
+	/**
+		@brief Returns true if the device couldn't be reached the last time we tried
+
+		An error reported by the device itself, such as for an invalid setting, doesn't count. Never blocks.
+	 */
+	virtual bool HasCommunicationError() =0;
 
 	///@brief Gets the URI we were opened with
 	virtual std::string GetUri() =0;

@@ -62,6 +62,9 @@ public:
 	static std::unique_ptr<IIOContext> Create(const std::string& uri);
 	static std::vector<std::pair<std::string, std::string> > Scan();
 
+	virtual bool HasCommunicationError() override
+	{ return m_communicationError; }
+
 	virtual std::string GetUri() override;
 	virtual std::string GetDescription() override;
 	virtual std::map<std::string, std::string> GetAttributes() override;
@@ -103,6 +106,11 @@ protected:
 		const std::vector<std::string>& channels,
 		size_t depth,
 		size_t kernelBuffers);
+
+	void CheckResult(int64_t ret);
+
+	///@brief True if the device couldn't be reached the last time we tried
+	std::atomic<bool> m_communicationError;
 
 	std::string m_uri;
 	iio_context* m_ctx;

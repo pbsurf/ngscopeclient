@@ -1165,9 +1165,23 @@ void StreamBrowserDialog::renderInstrumentNode(shared_ptr<Instrument> instrument
 
 	size_t channelCount = instrument->GetChannelCount();
 
+	// Trouble talking to the instrument (any type)
+	auto device = dynamic_pointer_cast<SCPIDevice>(instrument);
+	bool commError = device && device->GetTransport() && device->GetTransport()->HasCommunicationError();
+	if (commError)
+	{
+		renderBadge(
+			prefs.GetColor("Appearance.Stream Browser.instrument_comm_error_badge_color"),
+			"COMM ERROR",
+			"COMM",
+			"!",
+			nullptr);
+	}
+
 	// Render ornaments for this scope: offline, trigger status, ...
+	// (we don't know the trigger status if we can't talk to it)
 	auto scope = std::dynamic_pointer_cast<Oscilloscope>(instrument);
-	if (scope)
+	if (scope && !commError)
 	{
 		if (scope->IsOffline())
 		{

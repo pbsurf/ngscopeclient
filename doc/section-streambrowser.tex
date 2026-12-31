@@ -31,6 +31,12 @@ Color coded ``badges" are displayed in the right margin next to channels or inst
 context-dependent information such as trigger state, power supply or signal generator on/off status, etc. These badges
 are clickable to change the relevant setting.
 
+A ``COMM ERROR" badge next to an instrument means that ngscopeclient could not send something to it, or did not get a
+reply, the last time it tried. This can happen if the instrument was unplugged or turned off, or if the PC went to sleep.
+The badge disappears once communication works again. If it stays, check the connection and reload the session to
+reconnect; Window | Log Viewer may have more details. A lost connection is not noticed until something uses it, so for
+some instruments the badge only appears after arming the trigger or changing a setting.
+
 \section{Adding streams}
 
 Instrument channels, filters, and streams can be dragged from the browser to other parts of ngscopeclient in order to

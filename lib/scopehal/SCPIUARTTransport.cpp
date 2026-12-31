@@ -107,7 +107,12 @@ bool SCPIUARTTransport::SendCommand(const string& cmd)
 {
 	LogTrace("Sending %s\n", cmd.c_str());
 	string tempbuf = cmd + "\n";
-	return m_uart.Write((unsigned char*)tempbuf.c_str(), tempbuf.length());
+
+	//Only look at writes: we can't tell a failed read from a timeout, and those are normal for some instruments
+	//(TinySA can take minutes for a sweep)
+	bool ok = m_uart.Write((unsigned char*)tempbuf.c_str(), tempbuf.length());
+	ReportTransfer(TRANSFER_SEND, ok);
+	return ok;
 }
 
 string SCPIUARTTransport::ReadReply(bool endOnSemicolon, [[maybe_unused]] function<void(float)> progress)
@@ -131,7 +136,7 @@ string SCPIUARTTransport::ReadReply(bool endOnSemicolon, [[maybe_unused]] functi
 
 void SCPIUARTTransport::SendRawData(size_t len, const unsigned char* buf)
 {
-	m_uart.Write(buf, len);
+	ReportTransfer(TRANSFER_SEND, m_uart.Write(buf, len));
 	//LogTrace("Sent %zu bytes: %s\n", len,LogHexDump(buf,len).c_str());
 	LogTrace("Sent %zu bytes.\n", len);
 }

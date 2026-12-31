@@ -63,7 +63,8 @@ static const size_t g_httpMaxReply = 256 * 1024;
 // Construction / destruction
 
 IIOLibContext::IIOLibContext(const string& uri, iio_context* ctx)
-	: m_uri(uri)
+	: m_communicationError(false)
+	, m_uri(uri)
 	, m_ctx(ctx)
 	, m_rxBuf(nullptr)
 	, m_rxDepth(0)
@@ -250,6 +251,44 @@ vector<pair<string, string> > IIOLibContext::Scan()
 // Attribute access
 
 /**
+	@brief Updates m_communicationError from the result of a libiio call that talks to the device
+
+	@param ret	Return value (negative error code on failure)
+ */
+void IIOLibContext::CheckResult(int64_t ret)
+{
+	bool lost = false;
+	switch(-ret)
+	{
+		case EIO:
+		case ENODEV:
+		case ENXIO:
+		case EPIPE:
+		case ETIMEDOUT:
+		case ENOTCONN:
+		case ECONNRESET:
+		case ECONNABORTED:
+		case EHOSTUNREACH:
+		case ENETUNREACH:
+		case ENETDOWN:
+			lost = true;
+			break;
+
+		//Success, or the device answered that it didn't like what we asked for
+		default:
+			break;
+	}
+
+	//Network errors on Windows can also be Winsock error codes, which start at 10000
+	#ifdef _WIN32
+	if(ret <= -10000)
+		lost = true;
+	#endif
+
+	m_communicationError = lost;
+}
+
+/**
 	@brief Converts the result of a libiio attribute read into a string
 
 	@param ret		Return value of iio_*_attr_read()
@@ -296,7 +335,9 @@ bool IIOLibContext::ReadDeviceAttr(const string& dev, const string& attr, string
 	}
 
 	char buf[8192] = {0};
-	return FinishRead(iio_device_attr_read(d, attr.c_str(), buf, sizeof(buf)), buf, sizeof(buf),
+	auto ret = iio_device_attr_read(d, attr.c_str(), buf, sizeof(buf));
+	CheckResult(ret);
+	return FinishRead(ret, buf, sizeof(buf),
 		dev + "/" + attr, value);
 }
 
@@ -311,7 +352,9 @@ bool IIOLibContext::WriteDeviceAttr(const string& dev, const string& attr, const
 		return false;
 	}
 
-	return FinishWrite(iio_device_attr_write(d, attr.c_str(), value.c_str()), dev + "/" + attr, value);
+	auto ret = iio_device_attr_write(d, attr.c_str(), value.c_str());
+	CheckResult(ret);
+	return FinishWrite(ret, dev + "/" + attr, value);
 }
 
 bool IIOLibContext::ReadChannelAttr(
@@ -328,7 +371,9 @@ bool IIOLibContext::ReadChannelAttr(
 	}
 
 	char buf[8192] = {0};
-	return FinishRead(iio_channel_attr_read(c, attr.c_str(), buf, sizeof(buf)), buf, sizeof(buf),
+	auto ret = iio_channel_attr_read(c, attr.c_str(), buf, sizeof(buf));
+	CheckResult(ret);
+	return FinishRead(ret, buf, sizeof(buf),
 		dev + "/" + chan + "/" + attr, value);
 }
 
@@ -345,7 +390,9 @@ bool IIOLibContext::WriteChannelAttr(
 		return false;
 	}
 
-	return FinishWrite(iio_channel_attr_write(c, attr.c_str(), value.c_str()),
+	auto ret = iio_channel_attr_write(c, attr.c_str(), value.c_str());
+	CheckResult(ret);
+	return FinishWrite(ret,
 		dev + "/" + chan + "/" + attr, value);
 }
 
@@ -373,6 +420,7 @@ bool IIOLibContext::ReadRegister(const string& dev, uint32_t addr, uint32_t& val
 	}
 
 	int ret = iio_device_reg_read(d, addr, &value);
+	CheckResult(ret);
 	if(ret < 0)
 	{
 		LogError("Failed to read IIO register %s/0x%03x: %s\n", dev.c_str(), addr, strerror(-ret));
@@ -393,6 +441,7 @@ bool IIOLibContext::WriteRegister(const string& dev, uint32_t addr, uint32_t val
 	}
 
 	int ret = iio_device_reg_write(d, addr, value);
+	CheckResult(ret);
 	if(ret < 0)
 	{
 		LogError("Failed to write IIO register %s/0x%03x = 0x%02x: %s\n", dev.c_str(), addr, value, strerror(-ret));
@@ -429,6 +478,7 @@ bool IIOLibContext::CaptureBlock(
 	for(size_t i=0; i<=discard; i++)
 	{
 		auto ret = iio_buffer_refill(m_rxBuf);
+		CheckResult(ret);
 		if(ret < 0)
 		{
 			//Start over with a new buffer next time, in case this one is broken
@@ -557,9 +607,11 @@ bool IIOLibContext::StartCapture(
 
 	errno = 0;
 	auto buf = iio_device_create_buffer(d, depth, false);
+	int err = buf ? 0 : errno;
+	CheckResult(-err);
 	if(!buf)
 	{
-		LogError("Failed to create IIO buffer for %s (%zu samples): %s\n", dev.c_str(), depth, strerror(errno));
+		LogError("Failed to create IIO buffer for %s (%zu samples): %s\n", dev.c_str(), depth, strerror(err));
 		for(auto c : chans)
 			iio_channel_disable(c);
 		return false;

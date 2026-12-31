@@ -132,6 +132,7 @@ bool SCPITMCTransport::SendCommand(const string& cmd)
 	LogTrace("Sending %s\n", cmd.c_str());
 
 	int result = write(m_handle, cmd.c_str(), cmd.length());
+	ReportTransfer(TRANSFER_SEND, result == (int)cmd.length());
 
 	m_data_in_staging_buf = 0;
 	m_data_offset = 0;
@@ -166,7 +167,7 @@ string SCPITMCTransport::ReadReply(bool endOnSemicolon, [[maybe_unused]] functio
 void SCPITMCTransport::SendRawData(size_t len, const unsigned char* buf)
 {
 	// XXX: Should this reset m_data_depleted just like SendCommmand?
-	write(m_handle, (const char *)buf, len);
+	ReportTransfer(TRANSFER_SEND, write(m_handle, (const char *)buf, len) == (ssize_t)len);
 }
 
 size_t SCPITMCTransport::ReadRawData(size_t len, unsigned char* buf, std::function<void(float)> progress)
@@ -221,6 +222,7 @@ size_t SCPITMCTransport::ReadRawData(size_t len, unsigned char* buf, std::functi
 						bytes_requested = m_transfer_size;
 						bytes_fetched = read(m_handle, (char *)m_staging_buf + i, m_transfer_size);
 					}
+					ReportTransfer(TRANSFER_RECEIVE, bytes_fetched >= 0);
 					i += bytes_fetched;
 				} while(bytes_fetched == bytes_requested);
 

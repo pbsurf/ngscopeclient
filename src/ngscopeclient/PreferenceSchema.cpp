@@ -350,6 +350,10 @@ void PreferenceManager::InitializeDefaults()
 				.Label("Instrument offline badge color")
 				.Description("Color for instrument 'offline' badge"));
 			stream.AddPreference(
+				Preference::ThemedColor("instrument_comm_error_badge_color", ColorFromString("#CC4C4C"), ColorFromString("#CC4C4C"))
+				.Label("Instrument communication error badge color")
+				.Description("Color for instrument 'comm error' badge"));
+			stream.AddPreference(
 				Preference::ThemedColor("instrument_on_badge_color", ColorFromString("#4CCC4C"), ColorFromString("#4CCC4C"))
 				.Label("Instrument on badge color")
 				.Description("Color for instrument 'on' badge"));
